@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - dr-candle-tracker-build207-secure-fix
+      - dr-candle-tracker-build314-entry-point-trade-history
   pull_request:
     branches:
       - dr-candle-tracker-android
