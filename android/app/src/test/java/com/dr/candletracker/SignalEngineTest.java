@@ -164,6 +164,35 @@ public class SignalEngineTest {
         assertTrue(e.getReason().contains("PULLBACK / CONTINUATION") || e.getReason().contains("STRUCTURE BREAK / REVERSAL"));
     }
 
+    @Test public void expirySelectorAcceptsOnlyTheFourSupportedDurations() {
+        SignalEngine e = new SignalEngine();
+        assertEquals(10, e.getExpirySeconds());
+        assertTrue(e.setExpirySeconds(15)); assertEquals(15, e.getExpirySeconds());
+        assertTrue(e.setExpirySeconds(30)); assertEquals(30, e.getExpirySeconds());
+        assertTrue(e.setExpirySeconds(60)); assertEquals(60, e.getExpirySeconds());
+        assertFalse(e.setExpirySeconds(45)); assertEquals(60, e.getExpirySeconds());
+    }
+
+    @Test public void selectedExpiryIsAppliedToNewSignalAndFrozenForOpenContract() throws Exception {
+        SignalEngine e = new SignalEngine();
+        e.setExpirySeconds(60);
+        e.acceptHistory("EURUSD_otc",10,history(bullishPullbackSetup()));
+        e.acceptTick("EURUSD_otc",1.1012,T+480000,10);
+        e.acceptTick("EURUSD_otc",1.1018,T+481000,10);
+        e.acceptTick("EURUSD_otc",1.1019,T+482000,10);
+        assertEquals("CALL",e.getSignal());
+        assertEquals(60,e.getPendingExpirySeconds());
+        assertEquals(T+542000L,e.getPendingExpiryAt());
+        assertTrue(e.setExpirySeconds(15));
+        assertEquals(15,e.getExpirySeconds());
+        assertEquals(60,e.getPendingExpirySeconds());
+        e.acceptTick("EURUSD_otc",1.1020,T+492000,10);
+        assertEquals(0,e.getWins());
+        e.acceptTick("EURUSD_otc",1.1021,T+542000,10);
+        assertEquals(1,e.getWins());
+        assertEquals(0,e.getPendingExpirySeconds());
+    }
+
     @Test public void signalScoreIsExplicitlyAnEvidenceScoreNotAWinProbability() throws Exception {
         SignalEngine e = new SignalEngine();
         e.acceptHistory("EURUSD_otc",10,history(bullishPullbackSetup()));
