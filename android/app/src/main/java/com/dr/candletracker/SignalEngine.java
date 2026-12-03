@@ -592,11 +592,12 @@ public final class SignalEngine {
             micro.directionalPressure * expectedDirection < -0.55 &&
             micro.displacementAtr * expectedDirection < -0.08;
 
-        if (!enoughTickHistory)
-            return new Scan("WAIT", 0,
-                "WAIT · collecting genuine live ticks for velocity/pressure calculations · " +
-                tickContext.summary);
-        if (accelerationStronglyOpposes && shortPressureStronglyOpposes)
+        // The first valid quote of a new candle is the intended entry point.
+        // At that instant there may be only one live tick, so do not force an
+        // artificial multi-tick warm-up after the completed OHLC history is ready.
+        // Use live tick pressure/velocity as confirmation when available, and
+        // apply opposition vetoes only after enough genuine samples exist.
+        if (enoughTickHistory && accelerationStronglyOpposes && shortPressureStronglyOpposes)
             return new Scan("WAIT", 0,
                 "WAIT · nested rule: tick acceleration AND short-window pressure oppose " +
                 result + " · " + tickContext.summary);
