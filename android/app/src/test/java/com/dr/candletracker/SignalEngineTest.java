@@ -82,7 +82,7 @@ public class SignalEngineTest {
         e.acceptHistory("EURUSD_otc", 10, new JSONArray(json.append("]").toString()));
         e.acceptTick("EURUSD_otc", 1.1020, T + 140000L, 10);
         assertEquals("WAIT", e.getSignal());
-        assertTrue(e.getReason().contains("15-CANDLE VISUAL MEMORY"));
+        assertTrue(e.getReason().contains("ROLLING CANDLE MEMORY"));
     }
 
     @Test public void internalCandlesAreAlwaysTenSecondsRegardlessOfChartPeriodArgument() {
