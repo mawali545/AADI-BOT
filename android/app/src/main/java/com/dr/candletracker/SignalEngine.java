@@ -605,9 +605,14 @@ public final class SignalEngine {
             return new Scan("WAIT", 0,
                 "WAIT · " + expirySeconds + "-second tick sequence and displacement oppose " + result +
                 " · " + micro.summary);
-        if (!tickPressureConfirms && !velocityConfirms)
+        // If enough genuine tick samples already exist, require at least one
+        // measured direction to corroborate the OHLC setup. Before that point
+        // (especially on the first quote of a new candle), do not manufacture
+        // a warm-up delay: the completed-candle structure is the available
+        // evidence and live-flow opposition vetoes remain active above.
+        if (enoughTickHistory && !tickPressureConfirms && !velocityConfirms)
             return new Scan("WAIT", 0,
-                "WAIT · neither measured tick pressure nor quote velocity confirms " +
+                "WAIT · measured tick pressure and quote velocity do not confirm " +
                 result + " · " + tickContext.summary);
         if (micro.samples >= 3 && !tapeConfirms &&
                 micro.directionalPressure * expectedDirection <= 0.0)
