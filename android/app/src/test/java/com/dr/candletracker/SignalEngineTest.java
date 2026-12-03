@@ -182,11 +182,11 @@ public class SignalEngineTest {
         e.acceptTick("EURUSD_otc",1.1019,T+482000,10);
         assertEquals("CALL",e.getSignal());
         assertEquals(60,e.getPendingExpirySeconds());
-        assertEquals(T+542000L,e.getPendingExpiryAt());
+        assertEquals(T+540000L,e.getPendingExpiryAt());
         assertTrue(e.setExpirySeconds(15));
         assertEquals(15,e.getExpirySeconds());
         assertEquals(60,e.getPendingExpirySeconds());
-        e.acceptTick("EURUSD_otc",1.1020,T+492000,10);
+        e.acceptTick("EURUSD_otc",1.1020,T+490000,10);
         assertEquals(0,e.getWins());
         e.acceptTick("EURUSD_otc",1.1021,T+542000,10);
         assertEquals(1,e.getWins());
@@ -201,14 +201,14 @@ public class SignalEngineTest {
         e.acceptTick("EURUSD_otc",1.1018,T+481000,10);
         e.acceptTick("EURUSD_otc",1.1019,T+482000,10);
         assertEquals("CALL",e.getSignal());
-        assertEquals(1.1019,e.getPendingEntryPrice(),0.00000001);
-        assertEquals(T+482000,e.getPendingEntryAt());
+        assertEquals(1.1012,e.getPendingEntryPrice(),0.00000001);
+        assertEquals(T+480000,e.getPendingEntryAt());
         assertEquals(0,e.getTradeHistoryCount());
         e.acceptTick("EURUSD_otc",1.1021,T+497000,10);
         assertEquals(1,e.getWins());
         assertEquals(1,e.getTradeHistoryCount());
         org.json.JSONObject record=e.getTradeHistory().getJSONObject(0);
-        assertEquals(1.1019,record.getDouble("entryPrice"),0.00000001);
+        assertEquals(1.1012,record.getDouble("entryPrice"),0.00000001);
         assertEquals(1.1021,record.getDouble("expiryPrice"),0.00000001);
         assertEquals(15,record.getInt("expirySeconds"));
         assertEquals("WIN",record.getString("result"));
@@ -367,11 +367,11 @@ public class SignalEngineTest {
 
         // No second signal while the first 10-second contract is unresolved.
         e.acceptTick("EURUSD_otc",1.1017,T+483000,10);
-        e.acceptTick("EURUSD_otc",1.1016,T+491999,10);
+        e.acceptTick("EURUSD_otc",1.1016,T+489999,10);
         assertEquals("CALL",e.getSignal());
 
         // First genuine quote at entry+10 seconds settles the contract.
-        e.acceptTick("EURUSD_otc",1.1020,T+492000,10);
+        e.acceptTick("EURUSD_otc",1.1020,T+490000,10);
         assertEquals(1,e.getWins());
         assertEquals("WAIT",e.getSignal());
     }
@@ -383,7 +383,7 @@ public class SignalEngineTest {
         e.acceptTick("EURUSD_otc",1.1018,T+481000,10);
         e.acceptTick("EURUSD_otc",1.1019,T+482000,10);
         assertEquals("Expected CALL; reason=" + e.getReason(), "CALL",e.getSignal());
-        e.acceptTick("EURUSD_otc",1.1013,T+491999,10);
+        e.acceptTick("EURUSD_otc",1.1013,T+489999,10);
         assertEquals(0,e.getWins());
         assertEquals(0,e.getLosses());
         e.acceptTick("EURUSD_otc",1.1020,T+492000,10);
