@@ -193,6 +193,31 @@ public class SignalEngineTest {
         assertEquals(0,e.getPendingExpirySeconds());
     }
 
+    @Test public void entryPriceAndExpiryOutcomeAreRecordedAndRestored() throws Exception {
+        SignalEngine e = new SignalEngine();
+        e.setExpirySeconds(15);
+        e.acceptHistory("EURUSD_otc",10,history(bullishPullbackSetup()));
+        e.acceptTick("EURUSD_otc",1.1012,T+480000,10);
+        e.acceptTick("EURUSD_otc",1.1018,T+481000,10);
+        e.acceptTick("EURUSD_otc",1.1019,T+482000,10);
+        assertEquals("CALL",e.getSignal());
+        assertEquals(1.1019,e.getPendingEntryPrice(),0.00000001);
+        assertEquals(T+482000,e.getPendingEntryAt());
+        assertEquals(0,e.getTradeHistoryCount());
+        e.acceptTick("EURUSD_otc",1.1021,T+497000,10);
+        assertEquals(1,e.getWins());
+        assertEquals(1,e.getTradeHistoryCount());
+        org.json.JSONObject record=e.getTradeHistory().getJSONObject(0);
+        assertEquals(1.1019,record.getDouble("entryPrice"),0.00000001);
+        assertEquals(1.1021,record.getDouble("expiryPrice"),0.00000001);
+        assertEquals(15,record.getInt("expirySeconds"));
+        assertEquals("WIN",record.getString("result"));
+        SignalEngine restored=new SignalEngine();
+        restored.restoreTradeHistory(e.getTradeHistory());
+        assertEquals(1,restored.getWins()); assertEquals(0,restored.getLosses());
+        assertEquals(1,restored.getTradeHistoryCount());
+    }
+
     @Test public void signalScoreIsExplicitlyAnEvidenceScoreNotAWinProbability() throws Exception {
         SignalEngine e = new SignalEngine();
         e.acceptHistory("EURUSD_otc",10,history(bullishPullbackSetup()));
