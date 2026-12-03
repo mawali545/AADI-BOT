@@ -1,4 +1,4 @@
-name: Build 313 - Selectable Expiry Signal Engine
+name: Build 314 - Exact Entry and Trade History
 
 on:
   push:
@@ -37,7 +37,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: QX-Build313-Selectable-Expiry
+          name: QX-Build314-Entry-Trade-History
           path: |
             android/app/build/outputs/apk/debug/app-debug.apk
             android/app/build/reports/tests/testDebugUnitTest/
