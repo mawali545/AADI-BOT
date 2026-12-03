@@ -391,4 +391,19 @@ public class SignalEngineTest {
         e.acceptTick("EURUSD_otc",1.1015,T+493000,10);
         assertEquals(1,e.getWins());
     }
+    @Test public void sparseSingleQuoteBucketsCannotReplaceBrokerOhlcHistory() throws Exception {
+        SignalEngine e = new SignalEngine();
+        e.acceptHistory("EURUSD_otc",10,history(bullishPullbackSetup()));
+        // Exactly one quote in each 10-second bucket is insufficient to build
+        // a trustworthy OHLC candle; the richer broker history must be used.
+        for (int i = 0; i < 15; i++) {
+            double price = 1.1010 + i * 0.00001;
+            e.acceptTick("EURUSD_otc", price, T + 330000L + i * 10000L, 10);
+        }
+        e.acceptTick("EURUSD_otc",1.1017,T+480000L,10);
+        assertEquals("Expected broker OHLC setup; reason=" + e.getReason(), "CALL", e.getSignal());
+        assertTrue(e.getReason().contains("broker OHLC bars"));
+        assertFalse(e.getReason().contains("10s candles aggregated from genuine QX ticks"));
+    }
+
 }
