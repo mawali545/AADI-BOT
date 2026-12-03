@@ -151,7 +151,7 @@ public class SignalEngineTest {
         e.acceptTick("EURUSD_otc",1.1008,T+181000,10);
         e.acceptTick("EURUSD_otc",1.1009,T+182000,10);
         assertEquals("WAIT",e.getSignal());
-        assertTrue(e.getReason().contains("15-CANDLE VISUAL MEMORY"));
+        assertTrue(e.getReason().contains("ROLLING CANDLE MEMORY"));
     }
 
     @Test public void continuationNeedsPullbackAndFreshConfirmation() throws Exception {
