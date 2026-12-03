@@ -1,4 +1,4 @@
-name: Build 314 - Exact Entry and Trade History
+name: Build 315 - Candle-Close Rolling Analysis
 # Build 314 Android CI is also enabled by the main-branch Android workflow.
 
 on:
@@ -7,6 +7,7 @@ on:
       - dr-candle-tracker-build312-weighted-tick-reasoning
       - dr-candle-tracker-build313-selectable-expiry-accuracy
       - dr-candle-tracker-build314-entry-point-trade-history
+      - dr-candle-tracker-build315-candle-close-analysis
   workflow_dispatch:
 
 jobs:
@@ -39,7 +40,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: QX-Build314-Entry-Trade-History
+          name: QX-Build315-Candle-Close-Analysis
           path: |
             android/app/build/outputs/apk/debug/app-debug.apk
             android/app/build/reports/tests/testDebugUnitTest/
