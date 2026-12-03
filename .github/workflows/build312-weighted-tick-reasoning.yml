@@ -1,4 +1,5 @@
 name: Build 314 - Exact Entry and Trade History
+# Build 314 Android CI is also enabled by the main-branch Android workflow.
 
 on:
   push:
