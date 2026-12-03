@@ -397,7 +397,7 @@ public class SignalEngineTest {
         // Exactly one quote in each 10-second bucket is insufficient to build
         // a trustworthy OHLC candle; the richer broker history must be used.
         for (int i = 0; i < 15; i++) {
-            double price = 1.1010 + i * 0.00001;
+            double price = 1.10150 + i * 0.00001;
             e.acceptTick("EURUSD_otc", price, T + 330000L + i * 10000L, 10);
         }
         e.acceptTick("EURUSD_otc",1.1017,T+480000L,10);
