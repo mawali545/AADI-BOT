@@ -99,8 +99,12 @@ public final class SignalEngine {
         long bucket = timestamp / duration * duration;
         Candle current = lastCandle(symbol);
         if (current != null && bucket < current.bucket) return;
+        // Evaluate only on the first genuine quote of a NEW candle. The prior
+        // candle has just closed, so its OHLC is final; subsequent ticks inside
+        // this candle cannot flip or repeat the decision.
+        boolean firstTickOfNewCandle = current == null || bucket > current.bucket;
         liveBucketByAsset.put(symbol, bucket);
-        if (current == null || bucket > current.bucket) {
+        if (firstTickOfNewCandle) {
             current = new Candle(symbol, bucket, price);
             candles.add(current);
             if (candles.size() > MAX_CANDLES) candles.remove(0);
@@ -122,7 +126,7 @@ public final class SignalEngine {
         // repeated CALL/PUT alerts on every 10-second sub-window of one candle.
         Long issuedCandle = issuedCandleBucketByAsset.get(symbol);
         boolean candleAlreadyUsed = issuedCandle != null && issuedCandle.longValue() == bucket;
-        if (!settled && pendingResults.isEmpty() && !candleAlreadyUsed) {
+        if (firstTickOfNewCandle && !settled && pendingResults.isEmpty() && !candleAlreadyUsed) {
             int contractExpirySeconds = selectedExpirySeconds;
             Scan scan = scan(symbol, bucket, price, timestamp, contractExpirySeconds);
             signal = scan.signal;
@@ -134,6 +138,9 @@ public final class SignalEngine {
                 issuedCandleBucketByAsset.put(symbol, bucket);
             } else {
                 signalCount = 0;
+                // WAIT is also a completed decision for this candle. Do not
+                // re-evaluate against later intra-candle ticks.
+                issuedCandleBucketByAsset.put(symbol, bucket);
             }
         }
     }
@@ -242,7 +249,10 @@ public final class SignalEngine {
         // Entry decisions are based ONLY on closed broker candles.
         // The live/forming candle is deliberately excluded: its wick and body
         // can reverse before close, creating transient false CALL/PUT entries.
-        // Walk backward and retain the latest 15 completed candles: the full visual context for every entry.
+        // Rolling market context: consume up to the latest 20 already-available
+        // completed candles. Fifteen is the minimum evidence window; this does
+        // not create an extra 15/20-candle delay after startup/history delivery.
+        final int minimumMemory = 15, maximumMemory = 20;
         List<Candle> recentMemory = new ArrayList<>();
         int count = 0;
         for (int i = candles.size() - 1; i >= 0; i--) {
@@ -250,7 +260,7 @@ public final class SignalEngine {
             if (!c.asset.equals(symbol) || c.bucket >= currentBucket) continue;
             count++;
             recentMemory.add(0, c);
-            if (recentMemory.size() >= 15) break;
+            if (recentMemory.size() >= maximumMemory) break;
         }
         boolean tickDerivedBars = false;
         // Prefer the latest closed 10-second bars aggregated from real QX ticks
@@ -263,13 +273,13 @@ public final class SignalEngine {
             count = recentMemory.size();
             tickDerivedBars = true;
         }
-        if (count < 15)
+        if (count < minimumMemory)
             return new Scan("WAIT", 0,
-                "15-CANDLE VISUAL MEMORY · collecting 15 completed 10s candles (" + count + "/15); no shortened-memory signal.");
+                "ROLLING CANDLE MEMORY · using available closed candles (" + count + "/" + minimumMemory + " minimum); waiting for sufficient history.");
 
         // Every signal must inspect the same 15 completed candles. The live/forming
         // candle is excluded from the visual read and is used only for tick-flow confirmation.
-        int completedWindow = 15;
+        int completedWindow = Math.min(maximumMemory, recentMemory.size());
         List<Candle> stream = new ArrayList<>(
             recentMemory.subList(recentMemory.size() - completedWindow, recentMemory.size()));
         int length = stream.size();
