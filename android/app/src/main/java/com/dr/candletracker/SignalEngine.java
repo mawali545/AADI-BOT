@@ -23,6 +23,9 @@ public final class SignalEngine {
     // unresolved 10-second binary contract may exist at a time.
     private final Map<String, Long> issuedCandleBucketByAsset = new HashMap<>();
     private final List<Pending> pendingResults = new ArrayList<>();
+    // User-selected binary contract horizon; existing open contracts retain their own expiry.
+    private int selectedExpirySeconds = 10;
+    private int lastSettledExpirySeconds = 10;
     private int signalCount;
     private String asset = "WAITING FOR QX", signal = "WAIT";
     private String reason = "Waiting for real Market-QX candles.";
@@ -80,7 +83,7 @@ public final class SignalEngine {
         if (settled && symbol.equals(asset)) {
             signal = "WAIT";
             signalProbability = 0;
-            reason = "Previous 10-second signal completed; waiting for a fresh candle/setup.";
+            reason = "Previous " + lastSettledExpirySeconds + "-second signal completed; waiting for a fresh candle/setup.";
         }
         // Do not switch the visible asset away from an unresolved contract.
         // Once it settles, the next incoming asset can become the scan target.
@@ -118,13 +121,14 @@ public final class SignalEngine {
         Long issuedCandle = issuedCandleBucketByAsset.get(symbol);
         boolean candleAlreadyUsed = issuedCandle != null && issuedCandle.longValue() == bucket;
         if (!settled && pendingResults.isEmpty() && !candleAlreadyUsed) {
-            Scan scan = scan(symbol, bucket, price, timestamp);
+            int contractExpirySeconds = selectedExpirySeconds;
+            Scan scan = scan(symbol, bucket, price, timestamp, contractExpirySeconds);
             signal = scan.signal;
             signalProbability = scan.probability;
             reason = scan.reason;
             if (!"WAIT".equals(scan.signal)) {
                 signalCount++;
-                pendingResults.add(new Pending(symbol, scan.signal, price, timestamp + 10_000L));
+                pendingResults.add(new Pending(symbol, scan.signal, price, timestamp + contractExpirySeconds * 1000L, contractExpirySeconds));
                 issuedCandleBucketByAsset.put(symbol, bucket);
             } else {
                 signalCount = 0;
@@ -212,6 +216,7 @@ public final class SignalEngine {
             if (Math.abs(delta) < Math.max(1e-12, Math.abs(p.entry) * 1e-12)) ties++;
             else if (("CALL".equals(p.signal) && delta > 0) || ("PUT".equals(p.signal) && delta < 0)) wins++;
             else losses++;
+            lastSettledExpirySeconds = p.expirySeconds;
             pendingResults.remove(i);
             settled = true;
         }
@@ -227,7 +232,7 @@ public final class SignalEngine {
      * close through the recent structure boundary. Extended moves, weak closes,
      * opposing live flow and choppy memory remain WAIT.
      */
-    private Scan scan(String symbol, long currentBucket, double livePrice, long nowMillis) {
+    private Scan scan(String symbol, long currentBucket, double livePrice, long nowMillis, int expirySeconds) {
         // Entry decisions are based ONLY on closed broker candles.
         // The live/forming candle is deliberately excluded: its wick and body
         // can reverse before close, creating transient false CALL/PUT entries.
@@ -536,7 +541,7 @@ public final class SignalEngine {
         double liveFlow = tickFlow(symbol);
         // Binary expiry is fixed at 10 seconds. Inspect only genuine quote events
         // from that same horizon; this adds computation, never a waiting delay.
-        MicroContext micro = analyzeTenSecondTape(symbol, nowMillis, livePrice, atr);
+        MicroContext micro = analyzeExpiryTape(symbol, nowMillis, livePrice, atr, expirySeconds * 1000L);
         if (liveAgainst < -atr * 0.85 && liveFlow * expected <= -0.70)
             return new Scan("WAIT", 0,
                 "WAIT · completed-candle setup and live QX tick-flow both oppose entry.");
@@ -546,7 +551,7 @@ public final class SignalEngine {
             micro.displacementAtr * expected < -0.10 &&
             micro.acceleration * expected < -0.18)
             return new Scan("WAIT", 0,
-                "WAIT · 10-second quote impulse/acceleration opposes " + result +
+                "WAIT · " + expirySeconds + "-second quote impulse/acceleration opposes " + result +
                 " · " + micro.summary);
 
         double expectedDirection = "CALL".equals(result) ? 1.0 : -1.0;
@@ -581,7 +586,7 @@ public final class SignalEngine {
                 result + " · " + tickContext.summary);
         if (tapeStronglyOpposes)
             return new Scan("WAIT", 0,
-                "WAIT · 10-second tick sequence and displacement oppose " + result +
+                "WAIT · " + expirySeconds + "-second tick sequence and displacement oppose " + result +
                 " · " + micro.summary);
         if (!tickPressureConfirms && !velocityConfirms)
             return new Scan("WAIT", 0,
@@ -590,7 +595,7 @@ public final class SignalEngine {
         if (micro.samples >= 3 && !tapeConfirms &&
                 micro.directionalPressure * expectedDirection <= 0.0)
             return new Scan("WAIT", 0,
-                "WAIT · latest 10-second tick sequence does not confirm " + result +
+                "WAIT · latest " + expirySeconds + "-second tick sequence does not confirm " + result +
                 " · " + micro.summary);
 
         signalProbability = 0.0; // legacy field; not a probability or confidence score.
@@ -738,13 +743,13 @@ public final class SignalEngine {
      * path efficiency. No volume, spread, order-book depth or synthetic ticks
      * are fabricated when the broker feed does not provide them.
      */
-    private MicroContext analyzeTenSecondTape(String symbol, long nowMillis,
-            double livePrice, double atr) {
+    private MicroContext analyzeExpiryTape(String symbol, long nowMillis,
+            double livePrice, double atr, long horizonMillis) {
         List<Tick> window = new ArrayList<>();
         for (int i = tape.size() - 1; i >= 0; i--) {
             Tick tick = tape.get(i);
             if (!tick.asset.equals(symbol)) continue;
-            if (nowMillis - tick.timestamp > 10_000L) break;
+            if (nowMillis - tick.timestamp > horizonMillis) break;
             if (tick.timestamp <= nowMillis) window.add(0, tick);
         }
         MicroContext out = new MicroContext();
@@ -780,7 +785,7 @@ public final class SignalEngine {
         out.acceleration = secondPressure - firstPressure;
         out.pathEfficiency = path <= 1e-12 ? 0.0 :
             clamp((last.price - first.price) / path, -1.0, 1.0);
-        out.summary = "10s tape n=" + out.samples +
+        out.summary = (horizonMillis / 1000L) + "s tape n=" + out.samples +
             " · pressure " + signed(out.directionalPressure) +
             " · impulse/ATR " + signed(out.displacementAtr) +
             " · acceleration " + signed(out.acceleration) +
@@ -954,6 +959,15 @@ public final class SignalEngine {
     public synchronized int getLosses() { return losses; }
     public synchronized int getTies() { return ties; }
     public synchronized int getSignalCount() { return signalCount; }
+    public synchronized int getExpirySeconds() { return selectedExpirySeconds; }
+    public synchronized long getPendingExpiryAt() { return pendingResults.isEmpty() ? 0L : pendingResults.get(0).expiresAt; }
+    public synchronized int getPendingExpirySeconds() { return pendingResults.isEmpty() ? 0 : pendingResults.get(0).expirySeconds; }
+    /** Changes the next signal's expiry; any currently open contract is immutable. */
+    public synchronized boolean setExpirySeconds(int seconds) {
+        if (seconds != 10 && seconds != 15 && seconds != 30 && seconds != 60) return false;
+        selectedExpirySeconds = seconds;
+        return true;
+    }
     /** Legacy compatibility only; this rule-based engine does not calculate a confidence score. */
     public synchronized double getSignalEvidenceScore() { return 0.0; }
     public synchronized double getSignalProbability() { return 0.0; }
@@ -1038,8 +1052,10 @@ public final class SignalEngine {
         Tick(String a, double p, long t) { asset = a; price = p; timestamp = t; }
     }
     private static final class Pending {
-        final String asset, signal; final double entry; final long expiresAt;
-        Pending(String a, String s, double e, long t) { asset = a; signal = s; entry = e; expiresAt = t; }
+        final String asset, signal; final double entry; final long expiresAt; final int expirySeconds;
+        Pending(String a, String s, double e, long t, int expiry) {
+            asset = a; signal = s; entry = e; expiresAt = t; expirySeconds = expiry;
+        }
     }
     private static final class Scan {
         final String signal, reason; final double probability;
