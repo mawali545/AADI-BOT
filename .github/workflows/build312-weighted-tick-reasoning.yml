@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - dr-candle-tracker-build312-weighted-tick-reasoning
+      - dr-candle-tracker-build313-selectable-expiry-accuracy
   workflow_dispatch:
 
 jobs:
