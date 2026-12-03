@@ -23,6 +23,8 @@ public final class SignalEngine {
     // unresolved 10-second binary contract may exist at a time.
     private final Map<String, Long> issuedCandleBucketByAsset = new HashMap<>();
     private final List<Pending> pendingResults = new ArrayList<>();
+    private final List<TradeRecord> tradeHistory = new ArrayList<>();
+    private static final int MAX_TRADE_HISTORY = 200;
     // User-selected binary contract horizon; existing open contracts retain their own expiry.
     private int selectedExpirySeconds = 10;
     private int lastSettledExpirySeconds = 10;
@@ -128,7 +130,7 @@ public final class SignalEngine {
             reason = scan.reason;
             if (!"WAIT".equals(scan.signal)) {
                 signalCount++;
-                pendingResults.add(new Pending(symbol, scan.signal, price, timestamp + contractExpirySeconds * 1000L, contractExpirySeconds));
+                pendingResults.add(new Pending(symbol, scan.signal, price, timestamp, timestamp + contractExpirySeconds * 1000L, contractExpirySeconds));
                 issuedCandleBucketByAsset.put(symbol, bucket);
             } else {
                 signalCount = 0;
@@ -213,9 +215,13 @@ public final class SignalEngine {
             Pending p = pendingResults.get(i);
             if (!p.asset.equals(symbol) || timestamp < p.expiresAt) continue;
             double delta = expiryPrice - p.entry;
-            if (Math.abs(delta) < Math.max(1e-12, Math.abs(p.entry) * 1e-12)) ties++;
-            else if (("CALL".equals(p.signal) && delta > 0) || ("PUT".equals(p.signal) && delta < 0)) wins++;
-            else losses++;
+            String outcome;
+            if (Math.abs(delta) < Math.max(1e-12, Math.abs(p.entry) * 1e-12)) { ties++; outcome = "TIE"; }
+            else if (("CALL".equals(p.signal) && delta > 0) || ("PUT".equals(p.signal) && delta < 0)) { wins++; outcome = "WIN"; }
+            else { losses++; outcome = "LOSS"; }
+            tradeHistory.add(new TradeRecord(p.asset, p.signal, p.entry, expiryPrice,
+                p.entryAt, p.expiresAt, timestamp, p.expirySeconds, outcome));
+            while (tradeHistory.size() > MAX_TRADE_HISTORY) tradeHistory.remove(0);
             lastSettledExpirySeconds = p.expirySeconds;
             pendingResults.remove(i);
             settled = true;
@@ -960,6 +966,36 @@ public final class SignalEngine {
     public synchronized int getTies() { return ties; }
     public synchronized int getSignalCount() { return signalCount; }
     public synchronized int getExpirySeconds() { return selectedExpirySeconds; }
+    public synchronized double getPendingEntryPrice() { return pendingResults.isEmpty() ? Double.NaN : pendingResults.get(0).entry; }
+    public synchronized long getPendingEntryAt() { return pendingResults.isEmpty() ? 0L : pendingResults.get(0).entryAt; }
+    public synchronized int getTradeHistoryCount() { return tradeHistory.size(); }
+    public synchronized JSONArray getTradeHistory() {
+        JSONArray out = new JSONArray();
+        for (TradeRecord record : tradeHistory) out.put(record.toJson());
+        return out;
+    }
+    /** Restore locally persisted completed contracts after an app restart. */
+    public synchronized void restoreTradeHistory(JSONArray saved) {
+        tradeHistory.clear(); wins = 0; losses = 0; ties = 0;
+        if (saved == null) return;
+        int start = Math.max(0, saved.length() - MAX_TRADE_HISTORY);
+        for (int i = start; i < saved.length(); i++) {
+            JSONObject row = saved.optJSONObject(i);
+            if (row == null) continue;
+            String result = row.optString("result", "");
+            if (!"WIN".equals(result) && !"LOSS".equals(result) && !"TIE".equals(result)) continue;
+            TradeRecord record = new TradeRecord(row.optString("asset", ""), row.optString("direction", ""),
+                row.optDouble("entryPrice", Double.NaN), row.optDouble("expiryPrice", Double.NaN),
+                row.optLong("entryAt", 0L), row.optLong("scheduledExpiryAt", 0L),
+                row.optLong("settledAt", 0L), row.optInt("expirySeconds", 0), result);
+            if (!record.isValid()) continue;
+            tradeHistory.add(record);
+            if ("WIN".equals(result)) wins++; else if ("LOSS".equals(result)) losses++; else ties++;
+        }
+    }
+    public synchronized JSONObject getLatestTrade() {
+        return tradeHistory.isEmpty() ? new JSONObject() : tradeHistory.get(tradeHistory.size() - 1).toJson();
+    }
     public synchronized long getPendingExpiryAt() { return pendingResults.isEmpty() ? 0L : pendingResults.get(0).expiresAt; }
     public synchronized int getPendingExpirySeconds() { return pendingResults.isEmpty() ? 0 : pendingResults.get(0).expirySeconds; }
     /** Changes the next signal's expiry; any currently open contract is immutable. */
@@ -1052,9 +1088,36 @@ public final class SignalEngine {
         Tick(String a, double p, long t) { asset = a; price = p; timestamp = t; }
     }
     private static final class Pending {
-        final String asset, signal; final double entry; final long expiresAt; final int expirySeconds;
-        Pending(String a, String s, double e, long t, int expiry) {
-            asset = a; signal = s; entry = e; expiresAt = t; expirySeconds = expiry;
+        final String asset, signal; final double entry; final long entryAt, expiresAt; final int expirySeconds;
+        Pending(String a, String s, double e, long entryTime, long expiryTime, int expiry) {
+            asset = a; signal = s; entry = e; entryAt = entryTime; expiresAt = expiryTime; expirySeconds = expiry;
+        }
+    }
+    private static final class TradeRecord {
+        final String asset, direction, result;
+        final double entryPrice, expiryPrice;
+        final long entryAt, scheduledExpiryAt, settledAt;
+        final int expirySeconds;
+        TradeRecord(String a, String d, double entry, double exit, long entered, long due,
+                long settled, int expiry, String outcome) {
+            asset=a; direction=d; entryPrice=entry; expiryPrice=exit; entryAt=entered;
+            scheduledExpiryAt=due; settledAt=settled; expirySeconds=expiry; result=outcome;
+        }
+        boolean isValid() {
+            return asset != null && !asset.isEmpty() && ("CALL".equals(direction) || "PUT".equals(direction)) &&
+                Double.isFinite(entryPrice) && entryPrice > 0 && Double.isFinite(expiryPrice) && expiryPrice > 0 &&
+                entryAt > 0 && scheduledExpiryAt >= entryAt && settledAt >= scheduledExpiryAt &&
+                (expirySeconds == 10 || expirySeconds == 15 || expirySeconds == 30 || expirySeconds == 60);
+        }
+        JSONObject toJson() {
+            JSONObject o = new JSONObject();
+            try {
+                o.put("asset", asset); o.put("direction", direction);
+                o.put("entryPrice", entryPrice); o.put("expiryPrice", expiryPrice);
+                o.put("entryAt", entryAt); o.put("scheduledExpiryAt", scheduledExpiryAt);
+                o.put("settledAt", settledAt); o.put("expirySeconds", expirySeconds); o.put("result", result);
+            } catch (JSONException ignored) {}
+            return o;
         }
     }
     private static final class Scan {
