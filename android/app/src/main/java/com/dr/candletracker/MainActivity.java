@@ -25,6 +25,7 @@ import java.util.Collections;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import org.json.JSONObject;
+import org.json.JSONArray;
 
 public final class MainActivity extends Activity {
     private WebView web;
@@ -43,6 +44,7 @@ public final class MainActivity extends Activity {
     private int currentFrameBytes = 0;
     private double lastPrice = Double.NaN;
     private final SignalEngine signalEngine = new SignalEngine();
+    private String persistedTradeHistoryJson = "[]";
     private final MarketScanner marketScanner = new MarketScanner();
     private volatile JSONObject signalScannerSnapshot = new JSONObject();
     private final FeedIntegrityMonitor feedMonitor = new FeedIntegrityMonitor();
@@ -62,6 +64,11 @@ public final class MainActivity extends Activity {
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
+        try {
+            String saved = getSharedPreferences("dr_trade_history", MODE_PRIVATE).getString("records", "[]");
+            signalEngine.restoreTradeHistory(new JSONArray(saved));
+            persistedTradeHistoryJson = signalEngine.getTradeHistory().toString();
+        } catch (Exception ignored) { persistedTradeHistoryJson = signalEngine.getTradeHistory().toString(); }
         getWindow().setStatusBarColor(Color.rgb(3, 12, 8));
         getWindow().setNavigationBarColor(Color.rgb(3, 12, 8));
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
@@ -327,11 +334,19 @@ public final class MainActivity extends Activity {
             currentFingerprint = item.fingerprint; currentFrameBytes = item.frameBytes;
             marketScanner.acceptTick(asset, item.price, item.timestamp);
             signalEngine.acceptTick(asset, item.price, item.timestamp, item.period, item.direction);
+            persistTradeHistoryIfChanged();
             // Freeze the independent scanner readout beside the latest signal state; it never gates the signal engine.
             signalScannerSnapshot = marketScanner.snapshot();
         }
         if (web != null) web.evaluateJavascript(
             "window.DRUpdate && window.DRUpdate(" + snapshot().toString() + ")", null);
+    }
+
+    private void persistTradeHistoryIfChanged() {
+        String records = signalEngine.getTradeHistory().toString();
+        if (records.equals(persistedTradeHistoryJson)) return;
+        getSharedPreferences("dr_trade_history", MODE_PRIVATE).edit().putString("records", records).apply();
+        persistedTradeHistoryJson = records;
     }
 
     private static final class QueuedTick {
@@ -397,6 +412,10 @@ public final class MainActivity extends Activity {
             o.put("expirySeconds", signalEngine.getExpirySeconds());
             o.put("pendingExpiryAt", signalEngine.getPendingExpiryAt());
             o.put("pendingExpirySeconds", signalEngine.getPendingExpirySeconds());
+            o.put("pendingEntryPrice", Double.isFinite(signalEngine.getPendingEntryPrice()) ? signalEngine.getPendingEntryPrice() : JSONObject.NULL);
+            o.put("pendingEntryAt", signalEngine.getPendingEntryAt());
+            o.put("latestTrade", signalEngine.getLatestTrade());
+            o.put("tradeHistory", signalEngine.getTradeHistory());
             o.put("scanner", marketScanner.snapshot());
             o.put("signalScanner", new JSONObject(signalScannerSnapshot.toString()));
             o.put("qxDirectionalUpTicks", signalEngine.getDirectionalUpTicks());
