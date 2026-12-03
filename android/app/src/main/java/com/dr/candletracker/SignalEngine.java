@@ -661,6 +661,30 @@ public final class SignalEngine {
         double lower = Math.min(last.open, last.close) - last.low;
         double closePos = clamp(((last.close - last.low) -
             (last.high - last.close)) / range, -1.0, 1.0);
+        // Confirmed local swing levels; ignore the current candle when deriving
+        // the prior range so a breakout cannot move its own reference level.
+        double support = Double.POSITIVE_INFINITY;
+        double resistance = Double.NEGATIVE_INFINITY;
+        int start = Math.max(1, n - 9);
+        for (int i = start; i < n - 1; i++) {
+            Candle c = bars.get(i);
+            Candle left = bars.get(i - 1);
+            Candle right = bars.get(Math.min(n - 1, i + 1));
+            if (c.low <= left.low && c.low <= right.low) support = Math.min(support, c.low);
+            if (c.high >= left.high && c.high >= right.high) resistance = Math.max(resistance, c.high);
+        }
+        if (!Double.isFinite(support)) {
+            support = Double.POSITIVE_INFINITY;
+            for (int i = Math.max(0, n - 7); i < n - 1; i++)
+                support = Math.min(support, bars.get(i).low);
+        }
+        if (!Double.isFinite(resistance)) {
+            resistance = Double.NEGATIVE_INFINITY;
+            for (int i = Math.max(0, n - 7); i < n - 1; i++)
+                resistance = Math.max(resistance, bars.get(i).high);
+        }
+        out.support = support;
+        out.resistance = resistance;
         boolean bullEngulf = last.close > last.open && prev.close < prev.open &&
             last.open <= prev.close && last.close >= prev.open &&
             body >= Math.abs(prev.close - prev.open) * 0.85;
@@ -686,30 +710,6 @@ public final class SignalEngine {
         out.bullishPattern = bullEngulf || out.bullishPinBar;
         out.bearishPattern = bearEngulf || out.bearishPinBar;
 
-        // Confirmed local swing levels; ignore the current candle when deriving
-        // the prior range so a breakout cannot move its own reference level.
-        double support = Double.POSITIVE_INFINITY;
-        double resistance = Double.NEGATIVE_INFINITY;
-        int start = Math.max(1, n - 9);
-        for (int i = start; i < n - 1; i++) {
-            Candle c = bars.get(i);
-            Candle left = bars.get(i - 1);
-            Candle right = bars.get(Math.min(n - 1, i + 1));
-            if (c.low <= left.low && c.low <= right.low) support = Math.min(support, c.low);
-            if (c.high >= left.high && c.high >= right.high) resistance = Math.max(resistance, c.high);
-        }
-        if (!Double.isFinite(support)) {
-            support = Double.POSITIVE_INFINITY;
-            for (int i = Math.max(0, n - 7); i < n - 1; i++)
-                support = Math.min(support, bars.get(i).low);
-        }
-        if (!Double.isFinite(resistance)) {
-            resistance = Double.NEGATIVE_INFINITY;
-            for (int i = Math.max(0, n - 7); i < n - 1; i++)
-                resistance = Math.max(resistance, bars.get(i).high);
-        }
-        out.support = support;
-        out.resistance = resistance;
         double tol = Math.max(atr * 0.10, Math.abs(last.close) * 1e-8);
         boolean nearResistance = resistance >= last.close && resistance - last.close <= atr * 0.18;
         boolean nearSupport = support <= last.close && last.close - support <= atr * 0.18;
