@@ -137,6 +137,15 @@ public final class MainActivity extends Activity {
                                     });
                                     return;
                                 }
+                                if ("settings".equals(type)) {
+                                    int expirySeconds = tick.optInt("expirySeconds", 0);
+                                    if (!signalEngine.setExpirySeconds(expirySeconds)) return;
+                                    runOnUiThread(() -> {
+                                        if (web != null) web.evaluateJavascript(
+                                            "window.DRUpdate && window.DRUpdate(" + snapshot().toString() + ")", null);
+                                    });
+                                    return;
+                                }
                                 if ("telemetry".equals(type)) {
                                     String loginState = tick.optString("qxLoginState", "");
                                     long loginAt = tick.optLong("qxLoginAt", 0);
@@ -385,6 +394,9 @@ public final class MainActivity extends Activity {
             o.put("fingerprint", currentFingerprint);
             o.put("frameBytes", currentFrameBytes);
             o.put("signal", signalEngine.getSignal());
+            o.put("expirySeconds", signalEngine.getExpirySeconds());
+            o.put("pendingExpiryAt", signalEngine.getPendingExpiryAt());
+            o.put("pendingExpirySeconds", signalEngine.getPendingExpirySeconds());
             o.put("scanner", marketScanner.snapshot());
             o.put("signalScanner", new JSONObject(signalScannerSnapshot.toString()));
             o.put("qxDirectionalUpTicks", signalEngine.getDirectionalUpTicks());
