@@ -499,11 +499,12 @@ public final class SignalEngine {
         // large versus ATR; anti-chase remains active for continuations and weak touches.
         boolean callReversal = (bullishBreak && alignedUp && !overextendedUp) ||
             bullishRejection || bullishLiquiditySweep || binary.bullishFakeoutReclaim ||
-            binary.bullishPinBar || (supportHold && supportTouches >= 1 &&
+            (binary.bullishPinBar && priorBearishPressure) ||
+            (supportHold && supportTouches >= 1 &&
             lastClosePosition > 0.10 && momentum > -0.25);
         boolean putReversal = (bearishBreak && alignedDown) ||
             bearishRejection || bearishLiquiditySweep || binary.bearishFakeoutReject ||
-            binary.bearishPinBar || (resistanceReject && resistanceTouches >= 1 &&
+            (binary.bearishPinBar && priorBullishPressure) || (resistanceReject && resistanceTouches >= 1 &&
             lastClosePosition < -0.10 && momentum < 0.25);
 
         if ((callContinuation || callReversal) && (putContinuation || putReversal))
@@ -666,10 +667,16 @@ public final class SignalEngine {
         boolean bearEngulf = last.close < last.open && prev.close > prev.open &&
             last.open >= prev.close && last.close <= prev.open &&
             body >= Math.abs(prev.close - prev.open) * 0.85;
+        // A pin bar in the middle of a range is not a reversal signal.
+        // Require the wick to probe a prior swing level and close back through it.
         out.bullishPinBar = lower >= Math.max(body * 2.0, atr * 0.12) &&
-            closePos >= 0.30 && body / range <= 0.38;
+            closePos >= 0.30 && body / range <= 0.38 &&
+            Double.isFinite(support) && last.low <= support + atr * 0.18 &&
+            last.close > support;
         out.bearishPinBar = upper >= Math.max(body * 2.0, atr * 0.12) &&
-            closePos <= -0.30 && body / range <= 0.38;
+            closePos <= -0.30 && body / range <= 0.38 &&
+            Double.isFinite(resistance) && last.high >= resistance - atr * 0.18 &&
+            last.close < resistance;
         boolean doji = body / range <= 0.10;
         boolean inside = last.high <= prev.high && last.low >= prev.low;
         out.pattern = bullEngulf ? "BULL ENGULF" : bearEngulf ? "BEAR ENGULF" :
@@ -824,6 +831,7 @@ public final class SignalEngine {
     /** Build closed 10-second OHLC candles from genuine QX quotes; no price is interpolated. */
     private List<Candle> buildTickBars(String symbol, long nowMillis, long bucketMillis) {
         Map<Long, Candle> grouped = new java.util.TreeMap<>();
+        Map<Long, Integer> samplesPerBucket = new HashMap<>();
         for (Tick tick : tape) {
             if (!tick.asset.equals(symbol)) continue;
             long bucket = tick.timestamp / bucketMillis * bucketMillis;
@@ -831,10 +839,21 @@ public final class SignalEngine {
             Candle bar = grouped.get(bucket);
             if (bar == null) grouped.put(bucket, new Candle(symbol, bucket, tick.price));
             else bar.update(tick.price);
+            samplesPerBucket.put(bucket, samplesPerBucket.getOrDefault(bucket, 0) + 1);
         }
         List<Candle> result = new ArrayList<>(grouped.values());
-        if (result.size() > 15) return new ArrayList<>(result.subList(result.size()-15, result.size()));
-        return result;
+        if (result.size() < 15) return new ArrayList<>();
+        List<Candle> recent = new ArrayList<>(result.subList(result.size() - 15, result.size()));
+        // One quote per bucket is not an OHLC candle: it has no observed range
+        // and can silently replace better broker-supplied history. Require at
+        // least two real quotes in every bucket and no large missing intervals.
+        for (int i = 0; i < recent.size(); i++) {
+            Candle bar = recent.get(i);
+            if (samplesPerBucket.getOrDefault(bar.bucket, 0) < 2) return new ArrayList<>();
+            if (i > 0 && bar.bucket - recent.get(i - 1).bucket > bucketMillis * 2)
+                return new ArrayList<>();
+        }
+        return recent;
     }
 
     /** Multi-horizon quote pressure over the complete retained 900-tick tape. */
