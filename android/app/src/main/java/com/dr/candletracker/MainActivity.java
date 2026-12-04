@@ -65,9 +65,13 @@ public final class MainActivity extends Activity {
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
         try {
-            String saved = getSharedPreferences("dr_trade_history", MODE_PRIVATE).getString("records", "[]");
+            android.content.SharedPreferences tradePrefs = getSharedPreferences("dr_trade_history", MODE_PRIVATE);
+            String saved = tradePrefs.getString("records", "[]");
             signalEngine.restoreTradeHistory(new JSONArray(saved));
+            signalEngine.restoreTradeTotals(tradePrefs.getInt("wins", 0),
+                tradePrefs.getInt("losses", 0), tradePrefs.getInt("ties", 0));
             persistedTradeHistoryJson = signalEngine.getTradeHistory().toString();
+            persistTradeHistoryIfChanged();
         } catch (Exception ignored) { persistedTradeHistoryJson = signalEngine.getTradeHistory().toString(); }
         getWindow().setStatusBarColor(Color.rgb(3, 12, 8));
         getWindow().setNavigationBarColor(Color.rgb(3, 12, 8));
@@ -350,7 +354,11 @@ public final class MainActivity extends Activity {
 
     private void persistTradeHistoryIfChanged() {
         String records = signalEngine.getTradeHistory().toString();
-        if (records.equals(persistedTradeHistoryJson)) return;
+        android.content.SharedPreferences prefs = getSharedPreferences("dr_trade_history", MODE_PRIVATE);
+        boolean totalsMatch = prefs.getInt("wins", -1) == signalEngine.getWins() &&
+            prefs.getInt("losses", -1) == signalEngine.getLosses() &&
+            prefs.getInt("ties", -1) == signalEngine.getTies();
+        if (records.equals(persistedTradeHistoryJson) && totalsMatch) return;
         // Completed contracts are rare writes. Commit synchronously so a rapid
         // app/WebView refresh cannot interrupt an outstanding async preference write.
         // On failure, retain the old marker so the next tick/pause retries.
