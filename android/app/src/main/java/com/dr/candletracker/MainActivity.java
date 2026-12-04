@@ -208,13 +208,18 @@ public final class MainActivity extends Activity {
                                     org.json.JSONArray candles = tick.optJSONArray("candles");
                                     if (candles == null || candles.length() == 0) return;
                                     runOnUiThread(() -> {
-                                        currentAsset = asset;
-                                        currentFingerprint = frameHash; currentFrameBytes = observedFrameBytes;
                                         if (!feedMonitor.recordHistory(asset, period, candles)) return;
                                         qxDataConfirmed = true;
                                         signalEngine.acceptHistory(asset, period, candles);
-                                        marketScanner.acceptHistory(asset, candles);
-                                        signalScannerSnapshot = marketScanner.snapshot();
+                                        // Keep the market-awareness panel aligned with the
+                                        // engine's active contract asset while another pair
+                                        // may still be streaming in the background.
+                                        if (asset.equals(signalEngine.getAssetSymbol())) {
+                                            currentAsset = asset;
+                                            currentFingerprint = frameHash; currentFrameBytes = observedFrameBytes;
+                                            marketScanner.acceptHistory(asset, candles);
+                                            signalScannerSnapshot = marketScanner.snapshot();
+                                        }
                                         if (web != null) web.evaluateJavascript(
                                             "window.DRUpdate && window.DRUpdate(" + snapshot().toString() + ")", null);
                                     });
@@ -333,20 +338,26 @@ public final class MainActivity extends Activity {
                 feedQuality.optLong("nativeArrivalMs", 0),
                 feedQuality.optLong("nativeAcceptedTicks", 0));
             qxDataConfirmed = true;
-            tickCount++; lastPrice = item.price; currentAsset = asset;
-            lastTickAt = item.timestamp; lastTickReceivedAt = System.currentTimeMillis();
-            if (Double.isFinite(item.heartbeatMs) && item.heartbeatMs >= 0 && item.heartbeatMs < 60000) {
-                qxHeartbeatSendMs = item.heartbeatMs; qxHeartbeatWallAt = item.heartbeatAt;
-            }
-            if (Double.isFinite(item.httpMs) && item.httpMs >= 0 && item.httpMs < 60000) {
-                qxHttpResponseMs = item.httpMs; qxHttpWallAt = item.httpAt;
-            }
-            currentFingerprint = item.fingerprint; currentFrameBytes = item.frameBytes;
-            marketScanner.acceptTick(asset, item.price, item.timestamp);
+            tickCount++;
             signalEngine.acceptTick(asset, item.price, item.timestamp, item.period, item.direction);
+            // Only the engine's active pair may update the visible market price,
+            // feed age, fingerprint, and independent market-awareness scanner.
+            if (asset.equals(signalEngine.getAssetSymbol())) {
+                currentAsset = asset;
+                lastPrice = item.price;
+                lastTickAt = item.timestamp;
+                lastTickReceivedAt = System.currentTimeMillis();
+                if (Double.isFinite(item.heartbeatMs) && item.heartbeatMs >= 0 && item.heartbeatMs < 60000) {
+                    qxHeartbeatSendMs = item.heartbeatMs; qxHeartbeatWallAt = item.heartbeatAt;
+                }
+                if (Double.isFinite(item.httpMs) && item.httpMs >= 0 && item.httpMs < 60000) {
+                    qxHttpResponseMs = item.httpMs; qxHttpWallAt = item.httpAt;
+                }
+                currentFingerprint = item.fingerprint; currentFrameBytes = item.frameBytes;
+                marketScanner.acceptTick(asset, item.price, item.timestamp);
+                signalScannerSnapshot = marketScanner.snapshot();
+            }
             persistTradeHistoryIfChanged();
-            // Freeze the independent scanner readout beside the latest signal state; it never gates the signal engine.
-            signalScannerSnapshot = marketScanner.snapshot();
         }
         if (web != null) web.evaluateJavascript(
             "window.DRUpdate && window.DRUpdate(" + snapshot().toString() + ")", null);
