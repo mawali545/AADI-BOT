@@ -442,4 +442,13 @@ public class SignalEngineTest {
             e.getReason().contains("ROLLING CANDLE MEMORY"));
     }
 
+    @Test public void unreliableQxFeedBlocksOtherwiseValidEntry() throws Exception {
+        SignalEngine e = new SignalEngine();
+        e.acceptHistory("EURUSD_otc", 10, history(bullishPullbackSetup()));
+        e.setFeedQuality(10, 0, 0, 250.0, 0, 20);
+        e.acceptTick("EURUSD_otc", 1.1012, T + 480000L, 10);
+        assertEquals("WAIT", e.getSignal());
+        assertTrue(e.getReason().contains("feed quality below safe threshold"));
+    }
+
 }
