@@ -68,8 +68,9 @@ public final class MainActivity extends Activity {
             android.content.SharedPreferences tradePrefs = getSharedPreferences("dr_trade_history", MODE_PRIVATE);
             String saved = tradePrefs.getString("records", "[]");
             signalEngine.restoreTradeHistory(new JSONArray(saved));
-            signalEngine.restoreTradeTotals(tradePrefs.getInt("wins", 0),
-                tradePrefs.getInt("losses", 0), tradePrefs.getInt("ties", 0));
+            // Keep completed trade records for reference, but reset the visible
+            // W/L/T ticker for this fresh app session.
+            signalEngine.resetSessionTradeTotals();
             persistedTradeHistoryJson = signalEngine.getTradeHistory().toString();
             persistTradeHistoryIfChanged();
         } catch (Exception ignored) { persistedTradeHistoryJson = signalEngine.getTradeHistory().toString(); }
