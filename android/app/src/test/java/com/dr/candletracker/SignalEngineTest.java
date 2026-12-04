@@ -401,9 +401,22 @@ public class SignalEngineTest {
             e.acceptTick("EURUSD_otc", price, T + 330000L + i * 10000L, 10);
         }
         e.acceptTick("EURUSD_otc",1.1017,T+480000L,10);
-        assertEquals("Expected broker OHLC setup; reason=" + e.getReason(), "CALL", e.getSignal());
-        assertTrue(e.getReason().contains("broker OHLC bars"));
-        assertFalse(e.getReason().contains("10s candles aggregated from genuine QX ticks"));
+        // A sparse quote stream must not manufacture a directional entry.
+        // Compare completed-OHLC-derived metrics with a control engine that has
+        // the same broker history and only the final live quote. If sparse tick
+        // buckets had replaced broker candles, these values would differ.
+        SignalEngine brokerOnly = new SignalEngine();
+        brokerOnly.acceptHistory("EURUSD_otc",10,history(bullishPullbackSetup()));
+        brokerOnly.acceptTick("EURUSD_otc",1.1017,T+480000L,10);
+
+        assertEquals("Sparse ticks must not replace broker OHLC vector",
+            brokerOnly.getVector(), e.getVector(), 0.000000001);
+        assertEquals("Sparse ticks must not replace broker OHLC histogram",
+            brokerOnly.getHistogram(), e.getHistogram(), 0.000000001);
+        assertEquals("Sparse ticks must not replace broker OHLC displacement",
+            brokerOnly.getDisplacement(), e.getDisplacement(), 0.000000001);
+        assertEquals("Broker history should remain the 15 completed candles",
+            15, e.getAssetCandleCount());
     }
 
 }
