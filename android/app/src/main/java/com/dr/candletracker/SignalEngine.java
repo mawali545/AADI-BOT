@@ -1046,6 +1046,12 @@ public final class SignalEngine {
         return out;
     }
     /** Restore locally persisted completed contracts after an app restart. */
+    /** Restore lifetime counters separately so the compact ticker survives a capped history list. */
+    public synchronized void restoreTradeTotals(int savedWins, int savedLosses, int savedTies) {
+        wins = Math.max(wins, Math.max(0, savedWins));
+        losses = Math.max(losses, Math.max(0, savedLosses));
+        ties = Math.max(ties, Math.max(0, savedTies));
+    }
     public synchronized void restoreTradeHistory(JSONArray saved) {
         tradeHistory.clear(); wins = 0; losses = 0; ties = 0;
         if (saved == null) return;
