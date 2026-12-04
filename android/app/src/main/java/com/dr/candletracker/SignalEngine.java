@@ -1155,23 +1155,26 @@ public final class SignalEngine {
     public synchronized int getBrokerDirectionTickCount() {
         return getDirectionalUpTicks() + getDirectionalDownTicks() + getDirectionalNeutralTicks();
     }
-    /** Live pressure bars follow actual 10-second QX quote candles.
-     * Broker OHLC is only a startup fallback; it must never freeze the live display. */
+    /** Live pressure bars are rebuilt from the actual QX quote tape on every update.
+     * Broker OHLC is only a fallback before this asset has received live quotes. */
     public synchronized JSONArray getHistogramBars() {
         JSONArray bars = new JSONArray();
         List<Candle> recent = new ArrayList<>();
-        // Internal candles update on every accepted quote and include the forming bar.
-        for (int i = candles.size() - 1; i >= 0 && recent.size() < 8; i--) {
-            Candle candle = candles.get(i);
-            if (candle.asset.equals(asset)) recent.add(0, candle);
+        Map<Long, Candle> liveBars = new java.util.TreeMap<>();
+        for (Tick tick : tape) {
+            if (!tick.asset.equals(asset)) continue;
+            long bucket = tick.timestamp / 10_000L * 10_000L;
+            Candle bar = liveBars.get(bucket);
+            if (bar == null) liveBars.put(bucket, new Candle(asset, bucket, tick.price));
+            else bar.update(tick.price);
         }
-        // Before the first live quote for this pair, show genuine broker history.
-        if (recent.isEmpty()) {
+        if (!liveBars.isEmpty()) {
+            List<Candle> values = new ArrayList<>(liveBars.values());
+            recent.addAll(values.subList(Math.max(0, values.size() - 8), values.size()));
+        } else {
             List<Candle> history = brokerHistoryByAsset.get(asset);
-            if (history != null) {
-                for (int i = history.size() - 1; i >= 0 && recent.size() < 8; i--)
-                    recent.add(0, history.get(i));
-            }
+            if (history != null)
+                recent.addAll(history.subList(Math.max(0, history.size() - 8), history.size()));
         }
         for (Candle candle : recent) {
             double range = safeRange(candle);
