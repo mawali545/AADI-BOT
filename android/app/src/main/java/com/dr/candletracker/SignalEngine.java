@@ -935,7 +935,7 @@ public final class SignalEngine {
         for (int i = 0; i < recent.size(); i++) {
             Candle bar = recent.get(i);
             if (samplesPerBucket.getOrDefault(bar.bucket, 0) < 2) return new ArrayList<>();
-            if (i > 0 && bar.bucket - recent.get(i - 1).bucket > bucketMillis * 2)
+            if (i > 0 && bar.bucket - recent.get(i - 1).bucket > bucketMillis)
                 return new ArrayList<>();
         }
         return recent;
