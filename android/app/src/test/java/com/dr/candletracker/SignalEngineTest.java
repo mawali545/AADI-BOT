@@ -228,7 +228,11 @@ public class SignalEngineTest {
         assertEquals("WIN",record.getString("result"));
         SignalEngine restored=new SignalEngine();
         restored.restoreTradeHistory(e.getTradeHistory());
-        assertEquals(1,restored.getWins()); assertEquals(0,restored.getLosses());
+        restored.restoreTradeTotals(5, 3, 2);
+        assertEquals("Lifetime totals must survive even when the visible list is capped",
+            5, restored.getWins());
+        assertEquals(3, restored.getLosses());
+        assertEquals(2, restored.getTies());
         assertEquals(1,restored.getTradeHistoryCount());
     }
 
