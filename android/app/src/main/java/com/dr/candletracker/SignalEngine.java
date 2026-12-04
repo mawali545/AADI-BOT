@@ -1155,24 +1155,23 @@ public final class SignalEngine {
     public synchronized int getBrokerDirectionTickCount() {
         return getDirectionalUpTicks() + getDirectionalDownTicks() + getDirectionalNeutralTicks();
     }
-    /** Normalized pressure bars derived from the last eight real QX OHLC candles. */
+    /** Live pressure bars follow actual 10-second QX quote candles.
+     * Broker OHLC is only a startup fallback; it must never freeze the live display. */
     public synchronized JSONArray getHistogramBars() {
         JSONArray bars = new JSONArray();
         List<Candle> recent = new ArrayList<>();
-        Long forming = liveBucketByAsset.get(asset);
-        long brokerPeriod = brokerPeriodMillisByAsset.getOrDefault(asset, 10_000L);
-        long formingBrokerBucket = forming == null ? Long.MIN_VALUE : forming / brokerPeriod * brokerPeriod;
-        List<Candle> displayHistory = brokerHistoryByAsset.get(asset);
-        boolean hasBrokerHistory = displayHistory != null && !displayHistory.isEmpty();
-        if (!hasBrokerHistory) displayHistory = candles;
-        for (int i = displayHistory.size() - 1; i >= 0 && recent.size() < 8; i--) {
-            Candle candle = displayHistory.get(i);
-            if (candle.asset.equals(asset) && (forming == null || candle.bucket != formingBrokerBucket))
-                recent.add(0, candle);
+        // Internal candles update on every accepted quote and include the forming bar.
+        for (int i = candles.size() - 1; i >= 0 && recent.size() < 8; i--) {
+            Candle candle = candles.get(i);
+            if (candle.asset.equals(asset)) recent.add(0, candle);
         }
-        if (recent.size() < 3 && !hasBrokerHistory) {
-            recent.clear();
-            recent.addAll(buildTickBars(asset, lastTimestamp, 10_000L));
+        // Before the first live quote for this pair, show genuine broker history.
+        if (recent.isEmpty()) {
+            List<Candle> history = brokerHistoryByAsset.get(asset);
+            if (history != null) {
+                for (int i = history.size() - 1; i >= 0 && recent.size() < 8; i--)
+                    recent.add(0, history.get(i));
+            }
         }
         for (Candle candle : recent) {
             double range = safeRange(candle);
@@ -1200,7 +1199,7 @@ public final class SignalEngine {
     /** Count real, completed 10-second quote buckets containing at least two observed prices. */
     public synchronized int getLiveTickCandleCount() {
         final long bucketMillis = 10_000L;
-        Map<Long, Integer> samples = new HashMap<>();
+        Map<Long, Integer> samples = new java.util.TreeMap<>();
         long now = lastTimestampByAsset.getOrDefault(asset, lastTimestamp);
         for (Tick tick : tape) {
             if (!tick.asset.equals(asset)) continue;
@@ -1208,11 +1207,19 @@ public final class SignalEngine {
             if (bucket + bucketMillis > now) continue;
             samples.put(bucket, samples.getOrDefault(bucket, 0) + 1);
         }
+        // Count only the trailing consecutive, genuinely observed OHLC buckets.
+        // Scattered old buckets must never falsely display 15/15 readiness.
+        long expected = Long.MIN_VALUE;
         int count = 0;
-        for (Integer n : samples.values()) if (n >= 2) count++;
+        for (Map.Entry<Long, Integer> entry : samples.entrySet()) {
+            long bucket = entry.getKey();
+            if (entry.getValue() < 2) continue;
+            if (expected != Long.MIN_VALUE && bucket - expected > bucketMillis) count = 0;
+            count++;
+            expected = bucket;
+        }
         return Math.min(15, count);
     }
-
     /** Completed broker candles for the currently selected asset; excludes its live forming bucket. */
     public synchronized int getAssetCandleCount() {
         Long forming = liveBucketByAsset.get(asset);
