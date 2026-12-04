@@ -331,17 +331,6 @@ public final class SignalEngine {
             count = recentMemory.size();
             tickDerivedBars = true;
         }
-        // Broker history is a structural fallback, not a perpetual live signal
-        // source. If the broker has stopped refreshing its candles, block entries
-        // rather than repeatedly trading from an old 15-bar snapshot.
-        if (!tickDerivedBars && !recentMemory.isEmpty()) {
-            Candle newestClosed = recentMemory.get(recentMemory.size() - 1);
-            long historyAge = nowMillis - (newestClosed.bucket + sourcePeriodMillis);
-            long staleLimit = Math.max(30_000L, sourcePeriodMillis * 2L);
-            if (historyAge > staleLimit)
-                return new Scan("WAIT", 0, "WAIT · broker OHLC history is stale (" +
-                    (historyAge / 1000L) + "s old); waiting for refreshed history or 15 validated live tick candles.");
-        }
         if (count < minimumMemory)
             return new Scan("WAIT", 0,
                 "ROLLING CANDLE MEMORY · using available closed candles (" + count + "/" + minimumMemory + " minimum); waiting for sufficient history.");
