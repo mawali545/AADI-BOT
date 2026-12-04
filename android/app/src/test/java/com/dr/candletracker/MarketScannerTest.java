@@ -65,4 +65,21 @@ public class MarketScannerTest {
         assertEquals("GBPUSD_otc",s.getString("asset"));
         assertEquals(1,s.getInt("ticksAvailable"));
     }
+
+    @Test public void liveTickBarsRefreshScannerEvenAfterBrokerHistoryLoads() throws Exception {
+        long t = T + 300000L;
+        JSONArray history = new JSONArray("["
+            + "{\\"time\\":" + t + ",\\"open\\":1.1000,\\"close\\":1.1002,\\"high\\":1.1003,\\"low\\":1.0999},"
+            + "{\\"time\\":" + (t+10000L) + ",\\"open\\":1.1002,\\"close\\":1.1004,\\"high\\":1.1005,\\"low\\":1.1001},"
+            + "{\\"time\\":" + (t+20000L) + ",\\"open\\":1.1004,\\"close\\":1.1006,\\"high\\":1.1007,\\"low\\":1.1003}]");
+        MarketScanner scanner = new MarketScanner();
+        scanner.acceptHistory("EURUSD_otc", history);
+        for (int i = 1; i <= 6; i++)
+            scanner.acceptTick("EURUSD_otc", 1.1010 + i * 0.00002, t + 30000L + i * 1000L);
+        org.json.JSONObject snapshot = scanner.snapshot();
+        assertTrue("live quote bars must be scanned after broker history loads",
+            snapshot.getInt("tickBarsAvailable") >= 3);
+        assertTrue(snapshot.getString("historyStatus").contains("LIVE TICK BARS"));
+        assertTrue(snapshot.getInt("ticksScanned") >= 5);
+    }
 }
