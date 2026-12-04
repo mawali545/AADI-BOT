@@ -429,7 +429,7 @@ public final class MainActivity extends Activity {
         // Check that the injected page script has defined its crypto entry point.
         current.evaluateJavascript("(typeof window.DRSetPublicKey === 'function') ? 'ready' : 'missing'", value -> {
             if (web != current || current == null) return;
-            if (value != null && value.replace("\\\"", "").equals("ready")) {
+            if (value != null && value.contains("ready")) {
                 publishNativeKey();
             } else if (attemptsRemaining > 0) {
                 tickHandler.postDelayed(() -> publishNativeKeyWithRetry(attemptsRemaining - 1), 350L);
