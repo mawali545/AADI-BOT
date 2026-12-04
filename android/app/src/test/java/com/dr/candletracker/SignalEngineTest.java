@@ -268,7 +268,7 @@ public class SignalEngineTest {
 
     @Test public void sessionTickerResetsButCompletedTradeHistoryRemains() throws Exception {
         SignalEngine e = new SignalEngine();
-        e.restoreTradeHistory(new JSONArray("[{\\"asset\\":\\"EURUSD_otc\\",\\"direction\\":\\"CALL\\",\\"entryPrice\\":1.1,\\"expiryPrice\\":1.2,\\"entryAt\\":1000,\\"scheduledExpiryAt\\":11000,\\"settledAt\\":11000,\\"expirySeconds\\":10,\\"result\\":\\"WIN\\"}]"));
+        e.restoreTradeHistory(new JSONArray("[{\"asset\":\"EURUSD_otc\",\"direction\":\"CALL\",\"entryPrice\":1.1,\"expiryPrice\":1.2,\"entryAt\":1000,\"scheduledExpiryAt\":11000,\"settledAt\":11000,\"expirySeconds\":10,\"result\":\"WIN\"}]"));
         assertEquals(1,e.getWins());
         assertEquals(1,e.getTradeHistoryCount());
         e.resetSessionTradeTotals();
