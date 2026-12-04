@@ -325,7 +325,7 @@ public final class MainActivity extends Activity {
             if (!feedMonitor.recordTick(asset, item.timestamp, orderedArrival, item.period)) continue;
             lastProcessedArrivalByAsset.put(asset, orderedArrival);
             JSONObject feedQuality = feedMonitor.snapshot(asset, SystemClock.elapsedRealtime());
-            signalEngine.setFeedQuality(
+            signalEngine.setFeedQuality(asset,
                 feedQuality.optLong("tickGapCount", 0),
                 feedQuality.optLong("outOfOrderCount", 0),
                 feedQuality.optLong("duplicateTimestampCount", 0),
