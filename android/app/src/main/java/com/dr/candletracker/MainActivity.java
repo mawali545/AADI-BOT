@@ -415,7 +415,10 @@ public final class MainActivity extends Activity {
             try {
                 SecureBridgeCrypto generated = new SecureBridgeCrypto(AndroidKeyStoreRsaKeyStore.loadOrCreate(MainActivity.this));
                 crypto = generated;
-                runOnUiThread(this::publishNativeKey);
+                // Crypto may finish after onPageFinished while the document-start
+                // tracker is still becoming available. Never publish only once: wait
+                // for DRSetPublicKey to exist, then send the key and verify the probe.
+                runOnUiThread(() -> publishNativeKeyWithRetry(30));
             } catch (Throwable e) {
                 runOnUiThread(() -> Toast.makeText(this,
                     "Secure key initialization failed. Live feed remains locked.", Toast.LENGTH_LONG).show());
