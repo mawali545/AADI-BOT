@@ -355,7 +355,12 @@ public final class MainActivity extends Activity {
         // app/WebView refresh cannot interrupt an outstanding async preference write.
         // On failure, retain the old marker so the next tick/pause retries.
         boolean saved = getSharedPreferences("dr_trade_history", MODE_PRIVATE)
-            .edit().putString("records", records).commit();
+            .edit()
+            .putString("records", records)
+            .putInt("wins", signalEngine.getWins())
+            .putInt("losses", signalEngine.getLosses())
+            .putInt("ties", signalEngine.getTies())
+            .commit();
         if (saved) persistedTradeHistoryJson = records;
     }
 
@@ -473,6 +478,7 @@ public final class MainActivity extends Activity {
         else super.onBackPressed();
     }
     @Override protected void onDestroy() {
+        persistTradeHistoryIfChanged();
         if (web != null) { web.destroy(); web = null; }
         cryptoExecutor.shutdownNow();
         super.onDestroy();
