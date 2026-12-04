@@ -84,6 +84,12 @@ public final class MainActivity extends Activity {
         }
     }
 
+    @Override protected void onPause() {
+        // Flush completed WIN/LOSS/TIE records before the WebView is paused or refreshed.
+        persistTradeHistoryIfChanged();
+        super.onPause();
+    }
+
     private void showStartup() {
         TextView v = new TextView(this);
         v.setText("DR CANDLE TRACKER\\n\\nStarting secure Market-QX connection…");
