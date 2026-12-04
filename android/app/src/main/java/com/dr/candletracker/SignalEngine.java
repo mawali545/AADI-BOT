@@ -1183,6 +1183,35 @@ public final class SignalEngine {
         }
         return bars;
     }
+    /** Number of completed broker-supplied candles; this can remain unchanged between history refreshes. */
+    public synchronized int getBrokerHistoryCandleCount() {
+        Long forming = liveBucketByAsset.get(asset);
+        long brokerPeriod = brokerPeriodMillisByAsset.getOrDefault(asset, 10_000L);
+        long formingBrokerBucket = forming == null ? Long.MIN_VALUE : forming / brokerPeriod * brokerPeriod;
+        List<Candle> history = brokerHistoryByAsset.get(asset);
+        if (history == null) return 0;
+        int count = 0;
+        for (Candle candle : history)
+            if (forming == null || candle.bucket != formingBrokerBucket) count++;
+        return count;
+    }
+
+    /** Count real, completed 10-second quote buckets containing at least two observed prices. */
+    public synchronized int getLiveTickCandleCount() {
+        final long bucketMillis = 10_000L;
+        Map<Long, Integer> samples = new HashMap<>();
+        long now = lastTimestampByAsset.getOrDefault(asset, lastTimestamp);
+        for (Tick tick : tape) {
+            if (!tick.asset.equals(asset)) continue;
+            long bucket = tick.timestamp / bucketMillis * bucketMillis;
+            if (bucket + bucketMillis > now) continue;
+            samples.put(bucket, samples.getOrDefault(bucket, 0) + 1);
+        }
+        int count = 0;
+        for (Integer n : samples.values()) if (n >= 2) count++;
+        return Math.min(15, count);
+    }
+
     /** Completed broker candles for the currently selected asset; excludes its live forming bucket. */
     public synchronized int getAssetCandleCount() {
         Long forming = liveBucketByAsset.get(asset);
