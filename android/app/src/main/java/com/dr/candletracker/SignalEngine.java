@@ -669,7 +669,7 @@ public final class SignalEngine {
         // remain vetoed above; this is not a signal-on-every-candle fallback.
         boolean tapeConfirms = micro.samples >= 3 &&
             micro.directionalPressure * expectedDirection >= 0.12 &&
-            (micro.pathEfficiency * expectedDirection >= 0.025 ||
+            (micro.pathEfficiency >= 0.025 ||
              micro.displacementAtr * expectedDirection >= 0.015) &&
             micro.acceleration * expectedDirection >= -0.45;
         boolean tapeStronglyOpposes = micro.samples >= 6 &&
