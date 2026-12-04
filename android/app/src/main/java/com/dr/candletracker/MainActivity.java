@@ -215,6 +215,13 @@ public final class MainActivity extends Activity {
                                         // engine's active contract asset while another pair
                                         // may still be streaming in the background.
                                         if (asset.equals(signalEngine.getAssetSymbol())) {
+                                            if (!asset.equals(currentAsset)) {
+                                                // Never display the previous pair's last quote under
+                                                // a newly selected instrument while its first tick loads.
+                                                lastPrice = Double.NaN;
+                                                lastTickAt = 0;
+                                                lastTickReceivedAt = 0;
+                                            }
                                             currentAsset = asset;
                                             currentFingerprint = frameHash; currentFrameBytes = observedFrameBytes;
                                             marketScanner.acceptHistory(asset, candles);
