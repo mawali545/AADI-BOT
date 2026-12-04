@@ -382,12 +382,14 @@ public final class SignalEngine {
         int greenRun = 0, redRun = 0, maxGreenRun = 0, maxRedRun = 0;
         double highestBeforeLast = Double.NEGATIVE_INFINITY;
         double lowestBeforeLast = Double.POSITIVE_INFINITY;
-        for (int i = 0; i < length - 1; i++) {
+        // A pullback must be recent (last four completed bars), not merely
+        // any opposite-colour candle somewhere in the 15-20 bar history.
+        for (int i = Math.max(0, length - 4); i < length - 1; i++) {
             Candle c = stream.get(i);
             if (c.close < c.open || (i > 0 &&
-                c.low < stream.get(i - 1).close - atr * 0.22)) bullishPullback = true;
+                c.low < stream.get(i - 1).low - atr * 0.08)) bullishPullback = true;
             if (c.close > c.open || (i > 0 &&
-                c.high > stream.get(i - 1).close + atr * 0.22)) bearishPullback = true;
+                c.high > stream.get(i - 1).high + atr * 0.08)) bearishPullback = true;
             if (c.close > c.open) { greenRun++; redRun = 0; }
             else if (c.close < c.open) { redRun++; greenRun = 0; }
             else { greenRun = 0; redRun = 0; }
@@ -514,28 +516,30 @@ public final class SignalEngine {
 
         // Continuations need actual structure or a pullback; broad OHLC alignment
         // alone is not enough to chase a candle in the direction of the last move.
-        boolean callContinuation = bullishConfirmation &&
-            (bullishStructure || bullishPullback || binary.bullishBreakout) &&
+        boolean callContinuation = bullishConfirmation && bullishPullback &&
+            last.close > previous.high + atr * 0.02 &&
+            (bullishStructure || binary.bullishBreakout) && momentum > 0.05 &&
             !overextendedUp && !binary.blocksCallContinuation && !awareness.blocksCall;
-        boolean putContinuation = bearishConfirmation &&
-            (bearishStructure || bearishPullback || binary.bearishBreakout) &&
+        boolean putContinuation = bearishConfirmation && bearishPullback &&
+            last.close < previous.low - atr * 0.02 &&
+            (bearishStructure || binary.bearishBreakout) && momentum < -0.05 &&
             !overextendedDown && !binary.blocksPutContinuation && !awareness.blocksPut;
         // Reversals require prior opposite pressure plus a real reclaim/rejection.
         // A wick or a shallow support/resistance touch alone cannot create a trade.
         boolean callReversal = (bullishBreak && alignedUp && !overextendedUp) ||
-            bullishRejection ||
-            (bullishLiquiditySweep && priorBearishPressure && momentum > 0.0) ||
-            (binary.bullishFakeoutReclaim && priorBearishPressure && momentum > 0.0) ||
-            (binary.bullishPinBar && priorBearishPressure) ||
+            (bullishRejection && momentum > 0.05 && lastClosePosition > 0.25) ||
+            (bullishLiquiditySweep && priorBearishPressure && momentum > 0.05) ||
+            (binary.bullishFakeoutReclaim && priorBearishPressure && momentum > 0.05) ||
+            (binary.bullishPinBar && priorBearishPressure && momentum > 0.05) ||
             (supportHold && priorBearishPressure && supportTouches >= 1 &&
-            lastClosePosition > 0.25 && momentum > 0.0);
+            lastClosePosition > 0.25 && momentum > 0.05);
         boolean putReversal = (bearishBreak && alignedDown) ||
-            bearishRejection ||
-            (bearishLiquiditySweep && priorBullishPressure && momentum < 0.0) ||
-            (binary.bearishFakeoutReject && priorBullishPressure && momentum < 0.0) ||
-            (binary.bearishPinBar && priorBullishPressure) ||
+            (bearishRejection && momentum < -0.05 && lastClosePosition < -0.25) ||
+            (bearishLiquiditySweep && priorBullishPressure && momentum < -0.05) ||
+            (binary.bearishFakeoutReject && priorBullishPressure && momentum < -0.05) ||
+            (binary.bearishPinBar && priorBullishPressure && momentum < -0.05) ||
             (resistanceReject && priorBullishPressure && resistanceTouches >= 1 &&
-            lastClosePosition < -0.25 && momentum < 0.0);
+            lastClosePosition < -0.25 && momentum < -0.05);
 
         if ((callContinuation || callReversal) && (putContinuation || putReversal))
             return new Scan("WAIT", 0, "WAIT · CALL and PUT evidence conflict; no forced direction.");
@@ -617,8 +621,8 @@ public final class SignalEngine {
         boolean shortPressureStronglyOpposes = tickContext.samples >= 12 &&
             tickContext.pressure12 * expectedDirection < -0.55;
         boolean tapeConfirms = micro.samples >= 3 &&
-            micro.directionalPressure * expectedDirection > 0.0 &&
-            micro.pathEfficiency * expectedDirection > 0.0;
+            micro.directionalPressure * expectedDirection >= 0.20 &&
+            micro.pathEfficiency * expectedDirection >= 0.08;
         boolean tapeStronglyOpposes = micro.samples >= 6 &&
             micro.directionalPressure * expectedDirection < -0.55 &&
             micro.displacementAtr * expectedDirection < -0.08;
@@ -645,11 +649,13 @@ public final class SignalEngine {
             return new Scan("WAIT", 0,
                 "WAIT · measured tick pressure and quote velocity do not confirm " +
                 result + " · " + tickContext.summary);
-        if (micro.samples >= 3 && !tapeConfirms &&
-                micro.directionalPressure * expectedDirection <= 0.0)
+        // Short-expiry entries require observed quote-flow confirmation.
+        // If the feed has not supplied at least three real quotes in the selected
+        // expiry window, skip this candle rather than guess from slow OHLC alone.
+        if (micro.samples < 3 || !tapeConfirms)
             return new Scan("WAIT", 0,
-                "WAIT · latest " + expirySeconds + "-second tick sequence does not confirm " + result +
-                " · " + micro.summary);
+                "WAIT · insufficient or opposing live quote confirmation for " + result +
+                " · need >=3 quotes with aligned pressure/path · " + micro.summary);
 
         signalProbability = 0.0; // legacy field; not a probability or confidence score.
         boolean rejectionSetup = bullishRejection || bearishRejection || resistanceReject || supportHold;
