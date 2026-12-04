@@ -42,6 +42,7 @@ public final class SignalEngine {
     private double lastHistogram, lastVector, lastDisplacement;
     private long feedGaps, feedOutOfOrder, feedDuplicates, feedAccepted, feedAgeMs;
     private double feedJitterMs;
+    private final Map<String, FeedQuality> feedQualityByAsset = new HashMap<>();
     private double lastTickVelocity, lastTickVelocityAcceleration;
 
     /** Native bridge feed-integrity telemetry; never used as directional evidence. */
@@ -55,13 +56,28 @@ public final class SignalEngine {
         feedAccepted = Math.max(0, acceptedTicks);
     }
 
-    private double feedReliability() {
-        double denominator = Math.max(1.0, feedAccepted);
-        double errorRate = (3.0*feedGaps + feedOutOfOrder + feedDuplicates) / denominator;
+    /** Feed integrity is tracked independently for every QX instrument. */
+    public synchronized void setFeedQuality(String symbol, long gaps, long outOfOrder,
+            long duplicates, double jitterMs, long arrivalAgeMs, long acceptedTicks) {
+        if (symbol == null || !symbol.matches("[A-Za-z0-9_./-]{3,32}")) return;
+        feedQualityByAsset.put(symbol, new FeedQuality(gaps, outOfOrder, duplicates,
+            jitterMs, arrivalAgeMs, acceptedTicks));
+    }
+
+    private double feedReliability(String symbol) {
+        FeedQuality q = feedQualityByAsset.get(symbol);
+        long gaps = q == null ? feedGaps : q.gaps;
+        long outOfOrder = q == null ? feedOutOfOrder : q.outOfOrder;
+        long duplicates = q == null ? feedDuplicates : q.duplicates;
+        double jitter = q == null ? feedJitterMs : q.jitterMs;
+        long age = q == null ? feedAgeMs : q.ageMs;
+        long accepted = q == null ? feedAccepted : q.accepted;
+        double denominator = Math.max(1.0, accepted);
+        double errorRate = (3.0*gaps + outOfOrder + duplicates) / denominator;
         double penalty = Math.min(0.28, errorRate * 4.0);
-        if (feedJitterMs > 50.0) penalty += Math.min(0.12, (feedJitterMs-50.0)/1000.0);
-        if (feedAgeMs > 500) penalty += 0.05;
-        if (feedAgeMs > 1500) penalty += 0.10;
+        if (jitter > 50.0) penalty += Math.min(0.12, (jitter-50.0)/1000.0);
+        if (age > 500) penalty += 0.05;
+        if (age > 1500) penalty += 0.10;
         return clamp(1.0-penalty, 0.60, 1.0);
     }
 
@@ -79,7 +95,9 @@ public final class SignalEngine {
             long periodSeconds, Integer brokerDirection) {
         if (symbol == null || !symbol.matches("[A-Za-z0-9_./-]{3,32}") ||
             !Double.isFinite(price) || price <= 0 || timestamp <= 0) return;
-        long duration = 10_000L;
+        // Internal quote micro-candles are intentionally 10 seconds; the
+        // broker chart timeframe remains separately preserved in OHLC history.
+        final long duration = 10_000L;
         Long previous = lastTimestampByAsset.get(symbol);
         // QX quote timestamps identify events: ignore duplicate and older frames.
         if (previous != null && timestamp <= previous) return;
@@ -112,19 +130,22 @@ public final class SignalEngine {
         if (firstTickOfNewCandle) {
             current = new Candle(symbol, bucket, price);
             candles.add(current);
-            if (candles.size() > MAX_CANDLES) candles.remove(0);
-
+            trimCandlesForAsset(symbol);
         }
         current.update(price);
-        lastTimestamp = timestamp;
-        lastPrice = price;
+        if (symbol.equals(asset)) {
+            lastTimestamp = timestamp;
+            lastPrice = price;
+        }
         tape.add(new Tick(symbol, price, timestamp));
-        if (tape.size() > MAX_TICKS) tape.remove(0);
-        // Refresh tick-speed telemetry on every accepted genuine quote, not only
-        // when a candidate signal happens to reach the scoring stage.
-        TickContext liveTickContext = analyzeTickContext(symbol);
-        lastTickVelocity = liveTickContext.velocity;
-        lastTickVelocityAcceleration = liveTickContext.velocityAcceleration;
+        trimTapeForAsset(symbol);
+        // Refresh tick-speed telemetry for the visible asset only. A background
+        // quote from another instrument must never overwrite its live readout.
+        if (symbol.equals(asset)) {
+            TickContext liveTickContext = analyzeTickContext(symbol);
+            lastTickVelocity = liveTickContext.velocity;
+            lastTickVelocityAcceleration = liveTickContext.velocityAcceleration;
+        }
 
         // Signal lifecycle: one unresolved contract globally, and no more than
         // one emitted setup per chart candle for the selected asset. This avoids
@@ -207,6 +228,26 @@ public final class SignalEngine {
             reason = "Loaded " + imported.size() + " genuine QX OHLC candles; scanning live flow.";
         }
         liveBucketByAsset.remove(symbol);
+    }
+
+    private void trimCandlesForAsset(String symbol) {
+        int count = 0;
+        for (Candle candle : candles) if (candle.asset.equals(symbol)) count++;
+        while (count > MAX_CANDLES) {
+            for (int i = 0; i < candles.size(); i++) {
+                if (candles.get(i).asset.equals(symbol)) { candles.remove(i); count--; break; }
+            }
+        }
+    }
+
+    private void trimTapeForAsset(String symbol) {
+        int count = 0;
+        for (Tick tick : tape) if (tick.asset.equals(symbol)) count++;
+        while (count > MAX_TICKS) {
+            for (int i = 0; i < tape.size(); i++) {
+                if (tape.get(i).asset.equals(symbol)) { tape.remove(i); count--; break; }
+            }
+        }
     }
 
     private static double number(JSONObject o, String... keys) {
@@ -296,7 +337,7 @@ public final class SignalEngine {
 
         // Feed integrity is a safety gate, not a CALL/PUT direction score.
         // Do not enter when QX quote delivery is stale, gappy, or highly jittered.
-        double reliability = feedReliability();
+        double reliability = feedReliability(symbol);
         if (reliability < 0.82)
             return new Scan("WAIT", 0, "WAIT · QX feed quality below safe threshold (" +
                 signed(reliability) + ") · gaps " + feedGaps + " · out-of-order " +
@@ -1157,15 +1198,17 @@ public final class SignalEngine {
         int count = 0;
         for (Candle candle : candles)
             if (candle.asset.equals(asset) && (forming == null || candle.bucket != forming.longValue())) count++;
-        return Math.max(count, buildTickBars(asset, lastTimestamp, 10_000L).size());
+        return Math.max(count, buildTickBars(asset, lastTimestampByAsset.getOrDefault(asset, lastTimestamp), 10_000L).size());
     }
-    public synchronized int getCandleCount() { return candles.size(); }
-    public synchronized long getLastTimestamp() { return lastTimestamp; }
+    public synchronized int getCandleCount() {
+        int count=0; for (Candle candle : candles) if (candle.asset.equals(asset)) count++; return count;
+    }
+    public synchronized long getLastTimestamp() { return lastTimestampByAsset.getOrDefault(asset, lastTimestamp); }
     public synchronized double getLastPrice() { return lastPrice; }
     private Candle displayCandle() {
         Candle c = lastCandle(asset);
         if (c != null) return c;
-        List<Candle> bars = buildTickBars(asset, lastTimestamp, 10_000L);
+        List<Candle> bars = buildTickBars(asset, lastTimestampByAsset.getOrDefault(asset, lastTimestamp), 10_000L);
         return bars.isEmpty() ? null : bars.get(bars.size()-1);
     }
     public synchronized double getOpen() { Candle c = displayCandle(); return c == null ? Double.NaN : c.open; }
@@ -1181,6 +1224,15 @@ public final class SignalEngine {
         }
         void update(double p) { high = Math.max(high, p); low = Math.min(low, p); close = p; }
     }
+    private static final class FeedQuality {
+        final long gaps, outOfOrder, duplicates, ageMs, accepted;
+        final double jitterMs;
+        FeedQuality(long g, long o, long d, double j, long a, long n) {
+            gaps=Math.max(0,g); outOfOrder=Math.max(0,o); duplicates=Math.max(0,d);
+            jitterMs=Double.isFinite(j)?Math.max(0,j):0; ageMs=Math.max(0,a); accepted=Math.max(0,n);
+        }
+    }
+
     private static final class Tick {
         final String asset; final double price; final long timestamp;
         Tick(String a, double p, long t) { asset = a; price = p; timestamp = t; }
