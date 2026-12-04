@@ -550,4 +550,27 @@ public class SignalEngineTest {
         assertTrue(e.getReason().contains("feed quality below safe threshold"));
     }
 
+
+    @Test public void histogramBarsFollowLiveQuotesEvenWhenBrokerHistoryExists() throws Exception {
+        SignalEngine e = new SignalEngine();
+        e.acceptHistory("EURUSD_otc", 10, history(bullishPullbackSetup()));
+        e.acceptTick("EURUSD_otc", 1.10120, T + 480000L, 10);
+        double before = e.getHistogramBars().getDouble(0);
+        e.acceptTick("EURUSD_otc", 1.10140, T + 481000L, 10);
+        double after = e.getHistogramBars().getDouble(0);
+        assertTrue("The live histogram must change with the forming QX candle", after > before);
+        assertEquals("Only actual live candle data is shown after quotes arrive", 1,
+            e.getHistogramBars().length());
+    }
+
+    @Test public void liveTickCandleCounterRequiresFifteenConsecutiveCompletedBuckets() {
+        SignalEngine e = new SignalEngine();
+        for (int bucket = 0; bucket < 15; bucket++) {
+            long start = T + bucket * 10000L;
+            e.acceptTick("EURUSD_otc", 1.1000 + bucket * 0.00001, start + 1000L, 10);
+            e.acceptTick("EURUSD_otc", 1.1000 + bucket * 0.00001 + 0.000001, start + 2000L, 10);
+        }
+        e.acceptTick("EURUSD_otc", 1.1002, T + 151000L, 10); // starts the next bucket
+        assertEquals(15, e.getLiveTickCandleCount());
+    }
 }
