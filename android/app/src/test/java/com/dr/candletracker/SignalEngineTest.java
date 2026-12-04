@@ -555,12 +555,14 @@ public class SignalEngineTest {
         SignalEngine e = new SignalEngine();
         e.acceptHistory("EURUSD_otc", 10, history(bullishPullbackSetup()));
         e.acceptTick("EURUSD_otc", 1.10120, T + 480000L, 10);
-        double before = e.getHistogramBars().getDouble(0);
+        org.json.JSONArray beforeBars = e.getHistogramBars();
+        double before = beforeBars.getDouble(beforeBars.length() - 1);
         e.acceptTick("EURUSD_otc", 1.10140, T + 481000L, 10);
-        double after = e.getHistogramBars().getDouble(0);
+        org.json.JSONArray afterBars = e.getHistogramBars();
+        double after = afterBars.getDouble(afterBars.length() - 1);
         assertTrue("The live histogram must change with the forming QX candle", after > before);
-        assertEquals("Only actual live candle data is shown after quotes arrive", 1,
-            e.getHistogramBars().length());
+        assertEquals("The live quote tape is the histogram source after quotes arrive", 1,
+            afterBars.length());
     }
 
     @Test public void liveTickCandleCounterRequiresFifteenConsecutiveCompletedBuckets() {
