@@ -235,6 +235,7 @@ public class SignalEngineTest {
     @Test public void signalScoreIsExplicitlyAnEvidenceScoreNotAWinProbability() throws Exception {
         SignalEngine e = new SignalEngine();
         e.acceptHistory("EURUSD_otc",10,history(bullishPullbackSetup()));
+        seedLiveTape(e, true, 1.1012);
         e.acceptTick("EURUSD_otc",1.1012,T+480000,60);
         e.acceptTick("EURUSD_otc",1.1018,T+481000,60);
         e.acceptTick("EURUSD_otc",1.1019,T+482000,60);
@@ -377,6 +378,7 @@ public class SignalEngineTest {
     @Test public void oneSignalPerCandleAndNoNextSignalBeforeExpiry() throws Exception {
         SignalEngine e = new SignalEngine();
         e.acceptHistory("EURUSD_otc",10,history(bullishPullbackSetup()));
+        seedLiveTape(e, true, 1.1012);
         e.acceptTick("EURUSD_otc",1.1012,T+480000,10);
         e.acceptTick("EURUSD_otc",1.1018,T+481000,10);
         e.acceptTick("EURUSD_otc",1.1019,T+482000,10);
@@ -396,6 +398,7 @@ public class SignalEngineTest {
     @Test public void tenSecondSettlementUsesFirstRealTickAtOrAfterExpiry() throws Exception {
         SignalEngine e = new SignalEngine();
         e.acceptHistory("EURUSD_otc",10,history(bullishPullbackSetup()));
+        seedLiveTape(e, true, 1.1012);
         e.acceptTick("EURUSD_otc",1.1012,T+480000,10);
         e.acceptTick("EURUSD_otc",1.1018,T+481000,10);
         e.acceptTick("EURUSD_otc",1.1019,T+482000,10);
