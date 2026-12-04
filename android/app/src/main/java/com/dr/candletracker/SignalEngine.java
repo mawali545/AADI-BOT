@@ -321,6 +321,7 @@ public final class SignalEngine {
             if (recentMemory.size() >= maximumMemory) break;
         }
         boolean tickDerivedBars = false;
+        // Live tick candles are counted independently from broker-history bars in the dashboard.
         // Prefer the latest closed 10-second bars aggregated from real QX ticks
         // for a 10-second expiry, regardless of the chart's selected timeframe.
         // Genuine broker OHLC remains the fallback while the live tick window warms.
