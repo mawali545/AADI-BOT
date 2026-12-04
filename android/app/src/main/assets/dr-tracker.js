@@ -4,7 +4,31 @@ if (window.__DR_CANDLE_TRACKER__) return;
 window.__DR_CANDLE_TRACKER__ = true;
 var NativeWS=window.WebSocket,sockets=0,frames=0,jsonFrames=0,sent=0,rejected=0,activeAsset='',activePeriod=10,pendingBinaryEvent='',pendingBinaryPacket=null,logs=[],host,root;
 var nativePublicKey=null,aesKey=null,wrappedAesKey=null,sendQueue=Promise.resolve(),frameDiagnostics=[];
-var lastState={ticks:0,asset:'WAITING FOR QX',price:null,lastTickAt:0,connected:false,signal:'WAIT',wins:0,losses:0};
+var lastState={ticks:0,asset:'WAITING FOR QX',price:null,lastTickAt:0,connected:false,signal:'WAIT',wins:0,losses:0,tradeHistory:[]};
+var TRADE_HISTORY_CACHE_KEY='dr-trade-history-cache-v2';
+function tradeRecordKey(t){return [t.asset,t.direction,t.entryAt,t.scheduledExpiryAt,t.entryPrice,t.expiryPrice,t.result].join('|');}
+function mergeTradeHistory(incoming){
+ var merged=[],seen=Object.create(null);
+ function add(list){if(!Array.isArray(list))return;list.forEach(function(t){
+  if(!t||!['WIN','LOSS','TIE'].includes(t.result)||!['CALL','PUT'].includes(t.direction))return;
+  var key=tradeRecordKey(t);if(seen[key])return;seen[key]=true;merged.push(t);
+ });}
+ add(incoming);
+ try{add(JSON.parse(window.localStorage.getItem(TRADE_HISTORY_CACHE_KEY)||'[]'));}catch(_){}
+ merged.sort(function(a,b){return Number(a.settledAt||0)-Number(b.settledAt||0);});
+ merged=merged.slice(-200);
+ try{window.localStorage.setItem(TRADE_HISTORY_CACHE_KEY,JSON.stringify(merged));}catch(_){}
+ return merged;
+}
+try{
+ var cachedTrades=JSON.parse(window.localStorage.getItem(TRADE_HISTORY_CACHE_KEY)||'[]');
+ if(Array.isArray(cachedTrades)&&cachedTrades.length){
+  lastState.tradeHistory=mergeTradeHistory(cachedTrades);
+  lastState.wins=lastState.tradeHistory.filter(function(t){return t.result==='WIN';}).length;
+  lastState.losses=lastState.tradeHistory.filter(function(t){return t.result==='LOSS';}).length;
+  lastState.ties=lastState.tradeHistory.filter(function(t){return t.result==='TIE';}).length;
+ }
+}catch(_){}
 var backend={memoryStream:[],cycle:0,node:'ARMED',cipher:'LOCKED',fingerprint:'',latency:null,scanState:'WAITING'};
 var qxHttpRttMs=null,qxHttpRttAt=0,qxHttpRttSamples=[],qxHeartbeatResponseMs=null,qxHeartbeatAt=0,qxRttProbeBusy=false,qxLoginState='NOT VERIFIED',qxLoginLastSent='',depthChangeEvents=0,depthPayloadStatus='NOT SEEN';
 var selectedExpirySeconds=10,pendingExpirySync=false;
@@ -321,7 +345,7 @@ function renderTelemetry(s,age,live){
    (hasMemory?'[OK] QX market data · OHLC memory scan':'[OK] QX market ticks · loading OHLC memory')+' · jitter '+jitter+' · gaps '+gaps+' · out-of-order '+ooo+' · duplicate '+duplicates+' · OHLC invalid '+historyBad+' · OHLC duplicate '+historyDup+' · OHLC gaps '+historyGaps);
 }
 function render(s){var receivedAt=Number(s.lastTickReceivedAt)||Number(s.lastTickAt)||0;var age=receivedAt?Date.now()-receivedAt:Infinity,live=!!s.lastTickAt&&age>=-30000&&age<8000;el('status').textContent=live?'● QX DATA LIVE':(s.ticks?'● RECONNECTING':'WAITING FOR QX');el('status').style.color=live?'#7cffaa':'#ffd58a';el('market').textContent=(live?(s.asset||'MARKET'):(s.asset||'WAITING FOR QX'))+'  '+(s.price==null?'—':String(s.price));fitMarketText();var sig=live&&['CALL','PUT'].includes(s.signal)?s.signal:'WAIT';var count=Number(s.signalCount)||0;el('call').title='Rule-based CALL decision; no assigned confidence percentage.';el('put').title='Rule-based PUT decision; no assigned confidence percentage.';['wait','call','put'].forEach(function(id){el(id).className='sig'+(id.toUpperCase()===sig?' active '+id:'');el(id).textContent=id==='wait'?'WAIT':id.toUpperCase();});if(sig==='WAIT'){lastSignalCount=count;el('call').style.opacity='1';el('put').style.opacity='1';if(fadeTimer!==null){clearTimeout(fadeTimer);fadeTimer=null;}}else if(count!==lastSignalCount){lastSignalCount=count;el('call').style.opacity='1';el('put').style.opacity='1';var target=el(sig.toLowerCase());if(fadeTimer!==null)clearTimeout(fadeTimer);target.style.opacity='1';fadeTimer=setTimeout(function(){target.style.opacity='.68';fadeTimer=null;},450);}el('wins').innerHTML='WINS <b>'+(Number(s.wins)||0)+'</b>';el('losses').innerHTML='LOSSES <b>'+(Number(s.losses)||0)+'</b>';renderTelemetry(s,age,live);}
-window.DRUpdate=function(s){if(!s||typeof s!=='object')return;lastState=Object.assign(lastState,s);lastState.qxHttpRttMs=qxHttpRttMs;lastState.qxHttpRttAt=qxHttpRttAt;lastState.qxHeartbeatResponseMs=qxHeartbeatResponseMs;lastState.qxHeartbeatAt=qxHeartbeatAt;backend.cycle++;backend.scanState=s.signal||'WAIT';backend.latency=s.lastTickAt?Math.max(0,Date.now()-Number(s.lastTickAt)):null;if(s.fingerprint)backend.fingerprint=s.fingerprint;render(lastState);};
+window.DRUpdate=function(s){if(!s||typeof s!=='object')return;lastState=Object.assign(lastState,s);lastState.tradeHistory=mergeTradeHistory(s.tradeHistory||lastState.tradeHistory);lastState.wins=lastState.tradeHistory.filter(function(t){return t.result==='WIN';}).length;lastState.losses=lastState.tradeHistory.filter(function(t){return t.result==='LOSS';}).length;lastState.ties=lastState.tradeHistory.filter(function(t){return t.result==='TIE';}).length;lastState.qxHttpRttMs=qxHttpRttMs;lastState.qxHttpRttAt=qxHttpRttAt;lastState.qxHeartbeatResponseMs=qxHeartbeatResponseMs;lastState.qxHeartbeatAt=qxHeartbeatAt;backend.cycle++;backend.scanState=s.signal||'WAIT';backend.latency=s.lastTickAt?Math.max(0,Date.now()-Number(s.lastTickAt)):null;if(s.fingerprint)backend.fingerprint=s.fingerprint;render(lastState);};
 window.DRSetPublicKey=async function(encoded){try{if(!window.crypto||!crypto.subtle)throw new Error('WebCrypto unavailable');var b=atob(encoded),bytes=new Uint8Array(b.length);for(var i=0;i<b.length;i++)bytes[i]=b.charCodeAt(i);nativePublicKey=await crypto.subtle.importKey('spki',bytes,{name:'RSA-OAEP',hash:'SHA-256'},false,['encrypt']);aesKey=await crypto.subtle.generateKey({name:'AES-GCM',length:256},true,['encrypt','decrypt']);var raw=await crypto.subtle.exportKey('raw',aesKey);wrappedAesKey=b64(await crypto.subtle.encrypt({name:'RSA-OAEP'},nativePublicKey,raw));if(!window.DRSecure||typeof window.DRSecure.postMessage!=='function')throw new Error('Native secure channel unavailable');var probe=await makeEnvelope({type:'crypto_probe',suite:'RSA-OAEP-256/AES-256-GCM'});window.DRSecure.postMessage(JSON.stringify(probe));backend.cipher='HANDSHAKE SENT';log('LOCAL ANDROID BRIDGE ENCRYPTION TEST sent to native verifier; this does not verify QX login or QX encryption');postExpirySetting();}catch(e){backend.cipher='LOCKED';log('LOCAL CRYPTO INIT FAILED '+(e&&e.message||e));}};
 window.DRBack=function(){return false;};
 async function probeQxHttpRtt(){if(qxRttProbeBusy||document.visibilityState==='hidden'||!window.fetch||!window.AbortController||location.origin!=='https://market-qx.trade')return;qxRttProbeBusy=true;var controller=new AbortController(),timer=setTimeout(function(){controller.abort();},8000),started=performance.now();try{var url=new URL('/en/trade',location.origin);url.searchParams.set('_dr_http_probe',String(Date.now()));var response=await fetch(url.href,{method:'GET',cache:'no-store',credentials:'include',mode:'same-origin',redirect:'follow',signal:controller.signal});var elapsed=performance.now()-started;if(response&&response.type!=='opaque'&&response.url.indexOf(location.origin)===0){qxHttpRttSamples.push(elapsed);if(qxHttpRttSamples.length>5)qxHttpRttSamples.shift();var sortedRtt=qxHttpRttSamples.slice().sort(function(a,b){return a-b;});qxHttpRttMs=sortedRtt[Math.floor(sortedRtt.length/2)];qxHttpRttAt=Date.now();lastState.qxHttpRttMs=qxHttpRttMs;lastState.qxHttpRttAt=qxHttpRttAt;log('QX ORIGIN HTTP RESPONSE · '+Math.round(elapsed)+' ms · HTTP '+response.status);postTelemetry({httpResponseMs:qxHttpRttMs,httpResponseAt:qxHttpRttAt});render(lastState);}else log('QX origin HTTP response timing unavailable');}catch(e){log('QX origin HTTP probe failed · '+(e&&e.name||'network error'));}finally{clearTimeout(timer);qxRttProbeBusy=false;}}
