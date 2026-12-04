@@ -277,10 +277,15 @@ public final class MainActivity extends Activity {
             @Override public void onPageFinished(WebView view, String url) {
                 super.onPageFinished(view, url);
                 pageReady = true;
-                // Feature support alone does not prove document-start registration succeeded.
-                if (!documentStartScriptInstalled && !trackerScript.isEmpty())
-                    view.evaluateJavascript(trackerScript, null);
-                publishNativeKey();
+                // On WebViews without DOCUMENT_START_SCRIPT, the fallback injection is
+                // asynchronous. Publishing the key immediately used to race the script:
+                // DRSetPublicKey was still undefined, so the local bridge stayed pending
+                // forever. Publish only after the tracker script has actually executed.
+                if (!documentStartScriptInstalled && !trackerScript.isEmpty()) {
+                    view.evaluateJavascript(trackerScript, value -> publishNativeKeyWithRetry(8));
+                } else {
+                    publishNativeKeyWithRetry(8);
+                }
                 view.evaluateJavascript("window.DRUpdate && window.DRUpdate(" + snapshot().toString() + ")", null);
             }
             @Override public void onReceivedSslError(WebView view, SslErrorHandler handler, SslError error) {
@@ -414,6 +419,20 @@ public final class MainActivity extends Activity {
             } catch (Throwable e) {
                 runOnUiThread(() -> Toast.makeText(this,
                     "Secure key initialization failed. Live feed remains locked.", Toast.LENGTH_LONG).show());
+            }
+        });
+    }
+
+    private void publishNativeKeyWithRetry(int attemptsRemaining) {
+        WebView current = web;
+        if (!pageReady || current == null || crypto == null || !secureBridgeReady) return;
+        // Check that the injected page script has defined its crypto entry point.
+        current.evaluateJavascript("(typeof window.DRSetPublicKey === 'function') ? 'ready' : 'missing'", value -> {
+            if (web != current || current == null) return;
+            if ("\\\"ready\\\"".equals(value)) {
+                publishNativeKey();
+            } else if (attemptsRemaining > 0) {
+                tickHandler.postDelayed(() -> publishNativeKeyWithRetry(attemptsRemaining - 1), 350L);
             }
         });
     }
