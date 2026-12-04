@@ -33,6 +33,9 @@ jobs:
         with:
           gradle-version: '8.9'
 
+      - name: Validate tracker JavaScript
+        run: node --check android/app/src/main/assets/dr-tracker.js
+
       - name: Run unit tests and assemble APK
         run: gradle -p android testDebugUnitTest assembleDebug
 
