@@ -476,6 +476,8 @@ public final class MainActivity extends Activity {
             o.put("ties", signalEngine.getTies());
             o.put("candleCount", signalEngine.getCandleCount());
             o.put("assetCandleCount", signalEngine.getAssetCandleCount());
+            o.put("brokerHistoryCandleCount", signalEngine.getBrokerHistoryCandleCount());
+            o.put("liveTickCandleCount", signalEngine.getLiveTickCandleCount());
             o.put("open", Double.isFinite(signalEngine.getOpen()) ? signalEngine.getOpen() : JSONObject.NULL);
             o.put("high", Double.isFinite(signalEngine.getHigh()) ? signalEngine.getHigh() : JSONObject.NULL);
             o.put("low", Double.isFinite(signalEngine.getLow()) ? signalEngine.getLow() : JSONObject.NULL);
