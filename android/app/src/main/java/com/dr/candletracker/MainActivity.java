@@ -68,9 +68,8 @@ public final class MainActivity extends Activity {
             android.content.SharedPreferences tradePrefs = getSharedPreferences("dr_trade_history", MODE_PRIVATE);
             String saved = tradePrefs.getString("records", "[]");
             signalEngine.restoreTradeHistory(new JSONArray(saved));
-            // Keep completed trade records for reference, but reset the visible
-            // W/L/T ticker for this fresh app session.
-            signalEngine.resetSessionTradeTotals();
+            signalEngine.restoreTradeTotals(tradePrefs.getInt("wins", 0),
+                tradePrefs.getInt("losses", 0), tradePrefs.getInt("ties", 0));
             persistedTradeHistoryJson = signalEngine.getTradeHistory().toString();
             persistTradeHistoryIfChanged();
         } catch (Exception ignored) { persistedTradeHistoryJson = signalEngine.getTradeHistory().toString(); }
@@ -274,28 +273,13 @@ public final class MainActivity extends Activity {
 
         web.setWebChromeClient(new WebChromeClient());
         web.setWebViewClient(new WebViewClient() {
-            @Override public void onPageStarted(WebView view, String url, android.graphics.Bitmap favicon) {
-                super.onPageStarted(view, url, favicon);
-                // A manual page refresh starts a fresh visible ticker session.
-                // Keep saved trade history and any open contract; reset only W/L/T totals.
-                if (pageReady && url != null && url.startsWith("https://market-qx.trade/")) {
-                    signalEngine.resetSessionTradeTotals();
-                    persistTradeHistoryIfChanged();
-                }
-                pageReady = false;
-            }
             @Override public void onPageFinished(WebView view, String url) {
                 super.onPageFinished(view, url);
                 pageReady = true;
-                // On WebViews without DOCUMENT_START_SCRIPT, the fallback injection is
-                // asynchronous. Publishing the key immediately used to race the script:
-                // DRSetPublicKey was still undefined, so the local bridge stayed pending
-                // forever. Publish only after the tracker script has actually executed.
-                if (!documentStartScriptInstalled && !trackerScript.isEmpty()) {
-                    view.evaluateJavascript(trackerScript, value -> publishNativeKeyWithRetry(8));
-                } else {
-                    publishNativeKeyWithRetry(8);
-                }
+                // Feature support alone does not prove document-start registration succeeded.
+                if (!documentStartScriptInstalled && !trackerScript.isEmpty())
+                    view.evaluateJavascript(trackerScript, null);
+                publishNativeKey();
                 view.evaluateJavascript("window.DRUpdate && window.DRUpdate(" + snapshot().toString() + ")", null);
             }
             @Override public void onReceivedSslError(WebView view, SslErrorHandler handler, SslError error) {
@@ -425,27 +409,10 @@ public final class MainActivity extends Activity {
             try {
                 SecureBridgeCrypto generated = new SecureBridgeCrypto(AndroidKeyStoreRsaKeyStore.loadOrCreate(MainActivity.this));
                 crypto = generated;
-                // Crypto may finish after onPageFinished while the document-start
-                // tracker is still becoming available. Never publish only once: wait
-                // for DRSetPublicKey to exist, then send the key and verify the probe.
-                runOnUiThread(() -> publishNativeKeyWithRetry(30));
+                runOnUiThread(this::publishNativeKey);
             } catch (Throwable e) {
                 runOnUiThread(() -> Toast.makeText(this,
                     "Secure key initialization failed. Live feed remains locked.", Toast.LENGTH_LONG).show());
-            }
-        });
-    }
-
-    private void publishNativeKeyWithRetry(int attemptsRemaining) {
-        WebView current = web;
-        if (!pageReady || current == null || crypto == null || !secureBridgeReady) return;
-        // Check that the injected page script has defined its crypto entry point.
-        current.evaluateJavascript("(typeof window.DRSetPublicKey === 'function') ? 'ready' : 'missing'", value -> {
-            if (web != current || current == null) return;
-            if (value != null && value.contains("ready")) {
-                publishNativeKey();
-            } else if (attemptsRemaining > 0) {
-                tickHandler.postDelayed(() -> publishNativeKeyWithRetry(attemptsRemaining - 1), 350L);
             }
         });
     }
