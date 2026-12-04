@@ -103,7 +103,10 @@ public final class MarketScanner {
     private void analyze(long started) {
         List<Bar> broker=new ArrayList<>(candles);
         List<Bar> derived=tickBars(lastTimestamp);
-        boolean useDerived=broker.size()<3 && derived.size()>=3;
+        // Always let the live quote tape refresh current market awareness when it has
+        // enough real one-second bars. Broker history remains stored for context, but
+        // must not freeze direction/pattern after its one-time initial load.
+        boolean useDerived=derived.size()>=3;
         List<Bar> b=useDerived?derived:broker;
         int n=Math.min(ANALYSIS_CANDLES,b.size());
         List<Quote> q=new ArrayList<>(ticks);
@@ -188,7 +191,7 @@ public final class MarketScanner {
             o.put("fullChartHigh",Double.isFinite(fullHistoryHigh)?fullHistoryHigh:JSONObject.NULL);
             o.put("fullChartLow",Double.isFinite(fullHistoryLow)?fullHistoryLow:JSONObject.NULL);
             o.put("fullChartSwingChanges",0);o.put("rejectedRows",rejectedRows);o.put("tickGaps",gaps);
-            o.put("historyStatus",historyLoads>0?"BROKER OHLC RECEIVED":"NO BROKER OHLC EVENT · TICK-DERIVED BARS ACTIVE");
+            o.put("historyStatus",historyLoads>0?(lastTickBarsScanned>0?"BROKER OHLC + LIVE TICK BARS":"BROKER OHLC RECEIVED"):"NO BROKER OHLC EVENT · TICK-DERIVED BARS ACTIVE");
             o.put("lastScanUs",lastDurationNs/1000.0);
             o.put("avgScanUs",updates>0?(totalDurationNs/(double)updates)/1000.0:0);
             o.put("maxScanUs",maxDurationNs/1000.0);o.put("lastTimestamp",lastTimestamp);
