@@ -1094,6 +1094,13 @@ public final class SignalEngine {
         for (TradeRecord record : tradeHistory) out.put(record.toJson());
         return out;
     }
+    /** Session ticker counters start at zero on a fresh app launch; trade history remains available. */
+    public synchronized void resetSessionTradeTotals() {
+        wins = 0;
+        losses = 0;
+        ties = 0;
+    }
+
     /** Restore locally persisted completed contracts after an app restart. */
     /** Restore lifetime counters separately so the compact ticker survives a capped history list. */
     public synchronized void restoreTradeTotals(int savedWins, int savedLosses, int savedTies) {
