@@ -518,8 +518,10 @@ public class SignalEngineTest {
         e.acceptTick("EURUSD_otc", 1.1019, T + 482000L, 10);
         assertEquals("CALL", e.getSignal());
         e.acceptTick("GBPUSD_otc", 1.3000, T + 483000L, 10);
-        assertEquals("An unrelated pair must not replace the active contract's price",
-            1.1012, e.getLastPrice(), 0.00000001);
+        assertEquals("An unrelated pair must not replace the active pair's latest price",
+            1.1019, e.getLastPrice(), 0.00000001);
+        assertEquals("An unrelated pair must not change the open contract entry",
+            1.1012, e.getPendingEntryPrice(), 0.00000001);
     }
 
     @Test public void feedQualityForOnePairDoesNotContaminateAnotherPair() throws Exception {
