@@ -266,6 +266,18 @@ public class SignalEngineTest {
         assertEquals(1,restored.getTradeHistoryCount());
     }
 
+    @Test public void sessionTickerResetsButCompletedTradeHistoryRemains() throws Exception {
+        SignalEngine e = new SignalEngine();
+        e.restoreTradeHistory(new JSONArray("[{\\"asset\\":\\"EURUSD_otc\\",\\"direction\\":\\"CALL\\",\\"entryPrice\\":1.1,\\"expiryPrice\\":1.2,\\"entryAt\\":1000,\\"scheduledExpiryAt\\":11000,\\"settledAt\\":11000,\\"expirySeconds\\":10,\\"result\\":\\"WIN\\"}]"));
+        assertEquals(1,e.getWins());
+        assertEquals(1,e.getTradeHistoryCount());
+        e.resetSessionTradeTotals();
+        assertEquals(0,e.getWins());
+        assertEquals(0,e.getLosses());
+        assertEquals(0,e.getTies());
+        assertEquals("Resetting the ticker must not erase the audit history",1,e.getTradeHistoryCount());
+    }
+
     @Test public void signalScoreIsExplicitlyAnEvidenceScoreNotAWinProbability() throws Exception {
         SignalEngine e = new SignalEngine();
         e.acceptHistory("EURUSD_otc",10,history(bullishPullbackSetup()));
