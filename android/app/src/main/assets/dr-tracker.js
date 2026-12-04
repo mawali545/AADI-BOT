@@ -295,8 +295,10 @@ function renderTelemetry(s,age,live){
  el('qh-expiry').value=String(selectedExpirySeconds);
  var pendingAt=Number(s.pendingExpiryAt)||0,pendingSecs=Number(s.pendingExpirySeconds)||0,remaining=pendingAt?Math.max(0,pendingAt-Date.now()):0,remainingSec=Math.ceil(remaining/1000);
  el('qh-expiry-status').textContent=pendingAt?(remainingSec>0?'ACTIVE '+pendingSecs+'s · '+remainingSec+'s':'EXPIRY REACHED · WAIT TICK'):'NO ACTIVE SIGNAL';
- var pendingEntry=s.pendingEntryPrice==null?null:Number(s.pendingEntryPrice),latestTrade=s.latestTrade||{};
- var shownEntry=pendingEntry!=null&&Number.isFinite(pendingEntry)?pendingEntry:(Number.isFinite(Number(latestTrade.entryPrice))?Number(latestTrade.entryPrice):null);
+ var pendingEntry=s.pendingEntryPrice==null?null:Number(s.pendingEntryPrice);
+ // ENTRY PRICE is for an active contract only; never leave the previous trade's
+ // entry displayed after settlement when ACTIVE CONTRACT says NO ACTIVE SIGNAL.
+ var shownEntry=pendingAt>0&&pendingEntry!=null&&Number.isFinite(pendingEntry)?pendingEntry:null;
  el('qh-entry-price').textContent=shownEntry==null?'--':shownEntry.toPrecision(8);
  var wins=Number(s.wins)||0,losses=Number(s.losses)||0,ties=Number(s.ties)||0;
  el('qh-record').textContent=wins+' W / '+losses+' L / '+ties+' T';
