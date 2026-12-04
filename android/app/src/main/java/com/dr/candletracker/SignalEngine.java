@@ -294,6 +294,15 @@ public final class SignalEngine {
             return new Scan("WAIT", 0,
                 "ROLLING CANDLE MEMORY · using available closed candles (" + count + "/" + minimumMemory + " minimum); waiting for sufficient history.");
 
+        // Feed integrity is a safety gate, not a CALL/PUT direction score.
+        // Do not enter when QX quote delivery is stale, gappy, or highly jittered.
+        double reliability = feedReliability();
+        if (reliability < 0.82)
+            return new Scan("WAIT", 0, "WAIT · QX feed quality below safe threshold (" +
+                signed(reliability) + ") · gaps " + feedGaps + " · out-of-order " +
+                feedOutOfOrder + " · duplicates " + feedDuplicates + " · jitter " +
+                signed(feedJitterMs) + "ms.");
+
         // Every signal must inspect the same 15 completed candles. The live/forming
         // candle is excluded from the visual read and is used only for tick-flow confirmation.
         int completedWindow = Math.min(maximumMemory, recentMemory.size());
