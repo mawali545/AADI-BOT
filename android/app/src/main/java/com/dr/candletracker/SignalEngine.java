@@ -1203,6 +1203,7 @@ public final class SignalEngine {
     public synchronized int getCandleCount() {
         int count=0; for (Candle candle : candles) if (candle.asset.equals(asset)) count++; return count;
     }
+    public synchronized String getAssetSymbol() { return asset; }
     public synchronized long getLastTimestamp() { return lastTimestampByAsset.getOrDefault(asset, lastTimestamp); }
     public synchronized double getLastPrice() { return lastPrice; }
     private Candle displayCandle() {
