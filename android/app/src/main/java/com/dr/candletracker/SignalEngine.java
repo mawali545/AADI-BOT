@@ -620,9 +620,16 @@ public final class SignalEngine {
             tickContext.velocityAcceleration * expectedDirection < -0.20;
         boolean shortPressureStronglyOpposes = tickContext.samples >= 12 &&
             tickContext.pressure12 * expectedDirection < -0.55;
+        // A choppy but slightly directional tape can have low path efficiency
+        // even when quote pressure and the completed-candle setup agree. Keep a
+        // real directional-pressure floor, but accept either modest path efficiency
+        // OR a measurable ATR-normalized displacement. Strong opposing impulses
+        // remain vetoed above; this is not a signal-on-every-candle fallback.
         boolean tapeConfirms = micro.samples >= 3 &&
-            micro.directionalPressure * expectedDirection >= 0.20 &&
-            micro.pathEfficiency * expectedDirection >= 0.08;
+            micro.directionalPressure * expectedDirection >= 0.12 &&
+            (micro.pathEfficiency * expectedDirection >= 0.025 ||
+             micro.displacementAtr * expectedDirection >= 0.015) &&
+            micro.acceleration * expectedDirection >= -0.45;
         boolean tapeStronglyOpposes = micro.samples >= 6 &&
             micro.directionalPressure * expectedDirection < -0.55 &&
             micro.displacementAtr * expectedDirection < -0.08;
