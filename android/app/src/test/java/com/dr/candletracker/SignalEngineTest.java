@@ -176,6 +176,32 @@ public class SignalEngineTest {
         assertTrue(e.getReason().contains("PULLBACK / CONTINUATION") || e.getReason().contains("STRUCTURE BREAK / REVERSAL"));
     }
 
+    // A mildly choppy tape can still confirm a strong completed-candle setup
+    // when quote direction is net-positive and the final displacement is measurable.
+    private void seedChoppyAlignedTape(SignalEngine e, double entryPrice) {
+        double[] deltas = {
+            0.0001,-0.000149, 0.0001,-0.000149,
+            0.0001,-0.000149, 0.0001,-0.000149,
+            0.000101,0.000101
+        };
+        double price = entryPrice - 0.000006;
+        e.acceptTick("EURUSD_otc", price, T + 470000L, 10);
+        for (int i = 0; i < deltas.length; i++) {
+            price += deltas[i];
+            e.acceptTick("EURUSD_otc", price, T + 470900L + i * 900L, 10);
+        }
+    }
+
+    @Test public void mildlyChoppyAlignedQuoteTapeCanConfirmSetup() throws Exception {
+        SignalEngine e = new SignalEngine();
+        e.acceptHistory("EURUSD_otc",10,history(bullishPullbackSetup()));
+        seedChoppyAlignedTape(e,1.1012);
+        e.acceptTick("EURUSD_otc",1.1012,T+480000,60);
+        e.acceptTick("EURUSD_otc",1.1018,T+481000,10);
+        assertEquals("Expected a confirmed CALL on mildly choppy but net-positive tape; reason=" +
+            e.getReason(),"CALL",e.getSignal());
+    }
+
     @Test public void expirySelectorAcceptsOnlyTheFourSupportedDurations() {
         SignalEngine e = new SignalEngine();
         assertEquals(10, e.getExpirySeconds());
