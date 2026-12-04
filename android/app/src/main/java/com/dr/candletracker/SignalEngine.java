@@ -19,6 +19,8 @@ public final class SignalEngine {
     // Keep broker OHLC isolated from locally aggregated tick candles. Mixing the
     // two streams can silently contaminate the 15-20 candle strategy window.
     private final Map<String, List<Candle>> brokerHistoryByAsset = new HashMap<>();
+    // Preserve the broker chart timeframe; never relabel 1m/5m OHLC as 10s bars.
+    private final Map<String, Long> brokerPeriodMillisByAsset = new HashMap<>();
     private final List<Tick> tape = new ArrayList<>();
     private final Map<String, Long> lastTimestampByAsset = new HashMap<>();
     private final Map<String, Long> liveBucketByAsset = new HashMap<>();
@@ -154,10 +156,11 @@ public final class SignalEngine {
      */
     public synchronized void acceptHistory(String symbol, long periodSeconds, JSONArray rows) {
         if (symbol == null || !symbol.matches("[A-Za-z0-9_./-]{3,32}") || rows == null) return;
-        // Only genuine 10-second broker candles may seed this 10s strategy.
-        // A 1m/5m candle must never be relabelled as a 10s candle.
-        if (periodSeconds != 10L) return;
-        long duration = 10_000L;
+        // Keep the actual broker timeframe (10s, 1m, 5m, etc.). The scanner
+        // excludes the still-forming candle using this duration, while live
+        // 10-second tick bars remain a separate, validated microstructure source.
+        if (periodSeconds < 1L || periodSeconds > 86400L) return;
+        long duration = periodSeconds * 1000L;
         Map<Long, Candle> unique = new HashMap<>();
         for (int i = 0; i < rows.length(); i++) {
             try {
@@ -191,6 +194,7 @@ public final class SignalEngine {
         // Preserve the broker stream as its own authoritative history source;
         // live tick candles remain separate and are used only as a validated fallback.
         brokerHistoryByAsset.put(symbol, new ArrayList<>(imported));
+        brokerPeriodMillisByAsset.put(symbol, duration);
         for (int i = candles.size() - 1; i >= 0; i--)
             if (candles.get(i).asset.equals(symbol)) candles.remove(i);
         candles.addAll(imported);
@@ -266,9 +270,11 @@ public final class SignalEngine {
         // validated 15-bar tick window explicitly qualifies below.
         List<Candle> historySource = brokerHistoryByAsset.get(symbol);
         if (historySource == null || historySource.isEmpty()) historySource = candles;
+        long sourcePeriodMillis = brokerPeriodMillisByAsset.getOrDefault(symbol, 10_000L);
+        long currentHistoryBucket = currentBucket / sourcePeriodMillis * sourcePeriodMillis;
         for (int i = historySource.size() - 1; i >= 0; i--) {
             Candle c = historySource.get(i);
-            if (!c.asset.equals(symbol) || c.bucket >= currentBucket) continue;
+            if (!c.asset.equals(symbol) || c.bucket >= currentHistoryBucket) continue;
             count++;
             recentMemory.add(0, c);
             if (recentMemory.size() >= maximumMemory) break;
@@ -1080,12 +1086,14 @@ public final class SignalEngine {
         JSONArray bars = new JSONArray();
         List<Candle> recent = new ArrayList<>();
         Long forming = liveBucketByAsset.get(asset);
+        long brokerPeriod = brokerPeriodMillisByAsset.getOrDefault(asset, 10_000L);
+        long formingBrokerBucket = forming == null ? Long.MIN_VALUE : forming / brokerPeriod * brokerPeriod;
         List<Candle> displayHistory = brokerHistoryByAsset.get(asset);
         boolean hasBrokerHistory = displayHistory != null && !displayHistory.isEmpty();
         if (!hasBrokerHistory) displayHistory = candles;
         for (int i = displayHistory.size() - 1; i >= 0 && recent.size() < 8; i--) {
             Candle candle = displayHistory.get(i);
-            if (candle.asset.equals(asset) && (forming == null || candle.bucket != forming.longValue()))
+            if (candle.asset.equals(asset) && (forming == null || candle.bucket != formingBrokerBucket))
                 recent.add(0, candle);
         }
         if (recent.size() < 3 && !hasBrokerHistory) {
@@ -1105,11 +1113,13 @@ public final class SignalEngine {
     /** Completed broker candles for the currently selected asset; excludes its live forming bucket. */
     public synchronized int getAssetCandleCount() {
         Long forming = liveBucketByAsset.get(asset);
+        long brokerPeriod = brokerPeriodMillisByAsset.getOrDefault(asset, 10_000L);
+        long formingBrokerBucket = forming == null ? Long.MIN_VALUE : forming / brokerPeriod * brokerPeriod;
         List<Candle> brokerHistory = brokerHistoryByAsset.get(asset);
         if (brokerHistory != null && !brokerHistory.isEmpty()) {
             int brokerCount = 0;
             for (Candle candle : brokerHistory)
-                if (forming == null || candle.bucket != forming.longValue()) brokerCount++;
+                if (forming == null || candle.bucket != formingBrokerBucket) brokerCount++;
             return brokerCount;
         }
         int count = 0;
