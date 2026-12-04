@@ -512,26 +512,30 @@ public final class SignalEngine {
         boolean alignedUp = bullishVotes >= 2 || bullishBreak;
         boolean alignedDown = bearishVotes >= 2 || bearishBreak;
 
-        // A fresh confirming candle plus ANY one meaningful context signal
-        // (structure, pullback, or aligned OHLC pressure) can qualify.
+        // Continuations need actual structure or a pullback; broad OHLC alignment
+        // alone is not enough to chase a candle in the direction of the last move.
         boolean callContinuation = bullishConfirmation &&
-            (bullishStructure || bullishPullback || alignedUp || binary.bullishBreakout) &&
+            (bullishStructure || bullishPullback || binary.bullishBreakout) &&
             !overextendedUp && !binary.blocksCallContinuation && !awareness.blocksCall;
         boolean putContinuation = bearishConfirmation &&
-            (bearishStructure || bearishPullback || alignedDown || binary.bearishBreakout) &&
+            (bearishStructure || bearishPullback || binary.bearishBreakout) &&
             !overextendedDown && !binary.blocksPutContinuation && !awareness.blocksPut;
-        // A confirmed close beyond the prior swing is itself the reversal trigger.
-        // Do not suppress that structural break merely because the same move is
-        // large versus ATR; anti-chase remains active for continuations and weak touches.
+        // Reversals require prior opposite pressure plus a real reclaim/rejection.
+        // A wick or a shallow support/resistance touch alone cannot create a trade.
         boolean callReversal = (bullishBreak && alignedUp && !overextendedUp) ||
-            bullishRejection || bullishLiquiditySweep || binary.bullishFakeoutReclaim ||
+            bullishRejection ||
+            (bullishLiquiditySweep && priorBearishPressure && momentum > 0.0) ||
+            (binary.bullishFakeoutReclaim && priorBearishPressure && momentum > 0.0) ||
             (binary.bullishPinBar && priorBearishPressure) ||
-            (supportHold && supportTouches >= 1 &&
-            lastClosePosition > 0.10 && momentum > -0.25);
+            (supportHold && priorBearishPressure && supportTouches >= 1 &&
+            lastClosePosition > 0.25 && momentum > 0.0);
         boolean putReversal = (bearishBreak && alignedDown) ||
-            bearishRejection || bearishLiquiditySweep || binary.bearishFakeoutReject ||
-            (binary.bearishPinBar && priorBullishPressure) || (resistanceReject && resistanceTouches >= 1 &&
-            lastClosePosition < -0.10 && momentum < 0.25);
+            bearishRejection ||
+            (bearishLiquiditySweep && priorBullishPressure && momentum < 0.0) ||
+            (binary.bearishFakeoutReject && priorBullishPressure && momentum < 0.0) ||
+            (binary.bearishPinBar && priorBullishPressure) ||
+            (resistanceReject && priorBullishPressure && resistanceTouches >= 1 &&
+            lastClosePosition < -0.25 && momentum < 0.0);
 
         if ((callContinuation || callReversal) && (putContinuation || putReversal))
             return new Scan("WAIT", 0, "WAIT · CALL and PUT evidence conflict; no forced direction.");
