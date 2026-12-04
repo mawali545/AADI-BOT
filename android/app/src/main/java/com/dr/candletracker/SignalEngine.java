@@ -1080,12 +1080,15 @@ public final class SignalEngine {
         JSONArray bars = new JSONArray();
         List<Candle> recent = new ArrayList<>();
         Long forming = liveBucketByAsset.get(asset);
-        for (int i = candles.size() - 1; i >= 0 && recent.size() < 8; i--) {
-            Candle candle = candles.get(i);
+        List<Candle> displayHistory = brokerHistoryByAsset.get(asset);
+        boolean hasBrokerHistory = displayHistory != null && !displayHistory.isEmpty();
+        if (!hasBrokerHistory) displayHistory = candles;
+        for (int i = displayHistory.size() - 1; i >= 0 && recent.size() < 8; i--) {
+            Candle candle = displayHistory.get(i);
             if (candle.asset.equals(asset) && (forming == null || candle.bucket != forming.longValue()))
                 recent.add(0, candle);
         }
-        if (recent.size() < 3) {
+        if (recent.size() < 3 && !hasBrokerHistory) {
             recent.clear();
             recent.addAll(buildTickBars(asset, lastTimestamp, 10_000L));
         }
@@ -1101,8 +1104,15 @@ public final class SignalEngine {
     }
     /** Completed broker candles for the currently selected asset; excludes its live forming bucket. */
     public synchronized int getAssetCandleCount() {
-        int count = 0;
         Long forming = liveBucketByAsset.get(asset);
+        List<Candle> brokerHistory = brokerHistoryByAsset.get(asset);
+        if (brokerHistory != null && !brokerHistory.isEmpty()) {
+            int brokerCount = 0;
+            for (Candle candle : brokerHistory)
+                if (forming == null || candle.bucket != forming.longValue()) brokerCount++;
+            return brokerCount;
+        }
+        int count = 0;
         for (Candle candle : candles)
             if (candle.asset.equals(asset) && (forming == null || candle.bucket != forming.longValue())) count++;
         return Math.max(count, buildTickBars(asset, lastTimestamp, 10_000L).size());
