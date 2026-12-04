@@ -360,12 +360,14 @@ public class SignalEngineTest {
         assertTrue(e.getReason().contains("LEVEL REJECTION / REVERSAL"));
     }
 
-    @Test public void telemetryMemoryExcludesTheCurrentlyFormingQxCandle() throws Exception {
+    @Test public void histogramSwitchesToLiveQuoteBarsWhenQxTicksArrive() throws Exception {
         SignalEngine e = new SignalEngine();
         e.acceptHistory("EURUSD_otc",10,history(bullishPullbackSetup()));
+        assertEquals(8,e.getHistogramBars().length());
         e.acceptTick("EURUSD_otc",1.1012,T+420000,60);
         assertEquals(15,e.getAssetCandleCount());
-        assertEquals(8,e.getHistogramBars().length());
+        assertEquals("Once live quotes arrive, histogram must use the live quote candle, not frozen broker bars",
+            1,e.getHistogramBars().length());
     }
 
 
