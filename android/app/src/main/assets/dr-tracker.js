@@ -20,15 +20,8 @@ function mergeTradeHistory(incoming){
  try{window.localStorage.setItem(TRADE_HISTORY_CACHE_KEY,JSON.stringify(merged));}catch(_){}
  return merged;
 }
-try{
- var cachedTrades=JSON.parse(window.localStorage.getItem(TRADE_HISTORY_CACHE_KEY)||'[]');
- if(Array.isArray(cachedTrades)&&cachedTrades.length){
-  lastState.tradeHistory=mergeTradeHistory(cachedTrades);
-  lastState.wins=lastState.tradeHistory.filter(function(t){return t.result==='WIN';}).length;
-  lastState.losses=lastState.tradeHistory.filter(function(t){return t.result==='LOSS';}).length;
-  lastState.ties=lastState.tradeHistory.filter(function(t){return t.result==='TIE';}).length;
- }
-}catch(_){}
+// Session ticker counters always start at zero after a document refresh.
+// Historical trade records may remain cached, but must never repopulate W/L totals.
 var backend={memoryStream:[],cycle:0,node:'ARMED',cipher:'LOCKED',fingerprint:'',latency:null,scanState:'WAITING'};
 var qxHttpRttMs=null,qxHttpRttAt=0,qxHttpRttSamples=[],qxHeartbeatResponseMs=null,qxHeartbeatAt=0,qxRttProbeBusy=false,qxLoginState='NOT VERIFIED',qxLoginLastSent='',depthChangeEvents=0,depthPayloadStatus='NOT SEEN';
 var selectedExpirySeconds=10,pendingExpirySync=false;
