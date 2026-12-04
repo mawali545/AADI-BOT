@@ -419,4 +419,27 @@ public class SignalEngineTest {
             15, e.getAssetCandleCount());
     }
 
+    @Test public void acceptsOneMinuteBrokerHistoryWithoutRelabelingItAsTenSecondBars() throws Exception {
+        SignalEngine e = new SignalEngine();
+        StringBuilder json = new StringBuilder("[");
+        for (int i = 0; i < 16; i++) {
+            if (i > 0) json.append(",");
+            double open = 1.1000 + i * 0.00002;
+            double close = open + (i % 3 == 0 ? -0.000005 : 0.000015);
+            json.append("{\"time\":").append(T + i * 60000L)
+                .append(",\"open\":").append(open)
+                .append(",\"close\":").append(close)
+                .append(",\"high\":").append(Math.max(open, close) + 0.00002)
+                .append(",\"low\":").append(Math.min(open, close) - 0.00002).append("}");
+        }
+        e.acceptHistory("EURUSD_otc", 60, new JSONArray(json.append("]").toString()));
+        // The quote at the final candle's opening keeps that 1m bar forming;
+        // the next 10s quote triggers a scan against the 15 earlier closed 1m bars.
+        e.acceptTick("EURUSD_otc", 1.1004, T + 900000L, 60);
+        e.acceptTick("EURUSD_otc", 1.1005, T + 910000L, 60);
+        assertEquals("The forming 1m candle must be excluded", 15, e.getAssetCandleCount());
+        assertFalse("Available broker OHLC history must be used immediately",
+            e.getReason().contains("ROLLING CANDLE MEMORY"));
+    }
+
 }
