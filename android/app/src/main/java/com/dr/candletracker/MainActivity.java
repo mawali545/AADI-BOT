@@ -351,8 +351,12 @@ public final class MainActivity extends Activity {
     private void persistTradeHistoryIfChanged() {
         String records = signalEngine.getTradeHistory().toString();
         if (records.equals(persistedTradeHistoryJson)) return;
-        getSharedPreferences("dr_trade_history", MODE_PRIVATE).edit().putString("records", records).apply();
-        persistedTradeHistoryJson = records;
+        // Completed contracts are rare writes. Commit synchronously so a rapid
+        // app/WebView refresh cannot interrupt an outstanding async preference write.
+        // On failure, retain the old marker so the next tick/pause retries.
+        boolean saved = getSharedPreferences("dr_trade_history", MODE_PRIVATE)
+            .edit().putString("records", records).commit();
+        if (saved) persistedTradeHistoryJson = records;
     }
 
     private static final class QueuedTick {
