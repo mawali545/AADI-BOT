@@ -16,6 +16,9 @@ import org.json.JSONObject;
 public final class SignalEngine {
     private static final int MAX_CANDLES = 900, MAX_TICKS = 900;
     private final List<Candle> candles = new ArrayList<>();
+    // Keep broker OHLC isolated from locally aggregated tick candles. Mixing the
+    // two streams can silently contaminate the 15-20 candle strategy window.
+    private final Map<String, List<Candle>> brokerHistoryByAsset = new HashMap<>();
     private final List<Tick> tape = new ArrayList<>();
     private final Map<String, Long> lastTimestampByAsset = new HashMap<>();
     private final Map<String, Long> liveBucketByAsset = new HashMap<>();
@@ -185,6 +188,9 @@ public final class SignalEngine {
         if (unique.isEmpty()) return;
         List<Candle> imported = new ArrayList<>(unique.values());
         imported.sort((a, b) -> Long.compare(a.bucket, b.bucket));
+        // Preserve the broker stream as its own authoritative history source;
+        // live tick candles remain separate and are used only as a validated fallback.
+        brokerHistoryByAsset.put(symbol, new ArrayList<>(imported));
         for (int i = candles.size() - 1; i >= 0; i--)
             if (candles.get(i).asset.equals(symbol)) candles.remove(i);
         candles.addAll(imported);
@@ -255,8 +261,13 @@ public final class SignalEngine {
         final int minimumMemory = 15, maximumMemory = 20;
         List<Candle> recentMemory = new ArrayList<>();
         int count = 0;
-        for (int i = candles.size() - 1; i >= 0; i--) {
-            Candle c = candles.get(i);
+        // Never mix broker OHLC with one-quote local tick buckets. If genuine
+        // broker history exists, use that stream alone unless a complete,
+        // validated 15-bar tick window explicitly qualifies below.
+        List<Candle> historySource = brokerHistoryByAsset.get(symbol);
+        if (historySource == null || historySource.isEmpty()) historySource = candles;
+        for (int i = historySource.size() - 1; i >= 0; i--) {
+            Candle c = historySource.get(i);
             if (!c.asset.equals(symbol) || c.bucket >= currentBucket) continue;
             count++;
             recentMemory.add(0, c);
