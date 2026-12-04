@@ -60,10 +60,14 @@ public class SignalEngineTest {
     // Seed five real quote events in the preceding expiry window so a signal
     // can only fire when the live micro-tape agrees with the completed OHLC setup.
     private void seedLiveTape(SignalEngine e, boolean up, double entryPrice) {
+        seedLiveTapeFor(e, "EURUSD_otc", up, entryPrice);
+    }
+
+    private void seedLiveTapeFor(SignalEngine e, String asset, boolean up, double entryPrice) {
         for (int i = 0; i < 5; i++) {
             double offset = (4 - i) * 0.00002;
             double price = up ? entryPrice - offset : entryPrice + offset;
-            e.acceptTick("EURUSD_otc", price, T + 470000L + i * 2000L, 10);
+            e.acceptTick(asset, price, T + 470000L + i * 2000L, 10);
         }
     }
 
@@ -490,6 +494,49 @@ public class SignalEngineTest {
         assertEquals("The forming 1m candle must be excluded", 15, e.getAssetCandleCount());
         assertFalse("Available broker OHLC history must be used immediately",
             e.getReason().contains("ROLLING CANDLE MEMORY"));
+    }
+
+    @Test public void liveTickRetentionIsIndependentForEachSelectedPair() {
+        SignalEngine e = new SignalEngine();
+        for (int i = 0; i < 40; i++)
+            e.acceptTick("EURUSD_otc", 1.1000 + i * 0.00001, T + i * 1000L, 10);
+        for (int i = 0; i < 950; i++)
+            e.acceptTick("GBPUSD_otc", 1.2500 + i * 0.000001, T + 41000L + i * 100L, 10);
+        // Switching back to EURUSD must reveal its retained quote history;
+        // GBPUSD traffic must not evict the first pair's tape.
+        e.acceptTick("EURUSD_otc", 1.1005, T + 130000L, 10);
+        assertTrue("EURUSD's own quote-direction history must still exist",
+            e.getDirectionalUpTicks() > 0);
+    }
+
+    @Test public void otherPairTicksCannotOverwriteOpenContractsVisibleEntryPrice() throws Exception {
+        SignalEngine e = new SignalEngine();
+        e.acceptHistory("EURUSD_otc", 10, history(bullishPullbackSetup()));
+        seedLiveTape(e, true, 1.1012);
+        e.acceptTick("EURUSD_otc", 1.1012, T + 480000L, 10);
+        e.acceptTick("EURUSD_otc", 1.1018, T + 481000L, 10);
+        e.acceptTick("EURUSD_otc", 1.1019, T + 482000L, 10);
+        assertEquals("CALL", e.getSignal());
+        e.acceptTick("GBPUSD_otc", 1.3000, T + 483000L, 10);
+        assertEquals("An unrelated pair must not replace the active contract's price",
+            1.1012, e.getLastPrice(), 0.00000001);
+    }
+
+    @Test public void feedQualityForOnePairDoesNotContaminateAnotherPair() throws Exception {
+        SignalEngine e = new SignalEngine();
+        e.acceptHistory("EURUSD_otc", 10, history(bullishPullbackSetup()));
+        e.setFeedQuality("EURUSD_otc", 10, 0, 0, 250.0, 0, 20);
+        e.acceptTick("EURUSD_otc", 1.1012, T + 480000L, 10);
+        assertEquals("WAIT", e.getSignal());
+        assertTrue(e.getReason().contains("feed quality below safe threshold"));
+
+        e.acceptHistory("GBPUSD_otc", 10, history(bullishPullbackSetup()));
+        e.setFeedQuality("GBPUSD_otc", 0, 0, 0, 0.0, 0, 20);
+        seedLiveTapeFor(e, "GBPUSD_otc", true, 1.1012);
+        e.acceptTick("GBPUSD_otc", 1.1012, T + 480000L, 10);
+        e.acceptTick("GBPUSD_otc", 1.1018, T + 481000L, 10);
+        assertEquals("A clean GBPUSD feed should not inherit EURUSD's errors; reason=" +
+            e.getReason(), "CALL", e.getSignal());
     }
 
     @Test public void unreliableQxFeedBlocksOtherwiseValidEntry() throws Exception {
