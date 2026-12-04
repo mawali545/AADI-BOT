@@ -68,10 +68,17 @@ public class MarketScannerTest {
 
     @Test public void liveTickBarsRefreshScannerEvenAfterBrokerHistoryLoads() throws Exception {
         long t = T + 300000L;
-        JSONArray history = new JSONArray("["
-            + "{\\"time\\":" + t + ",\\"open\\":1.1000,\\"close\\":1.1002,\\"high\\":1.1003,\\"low\\":1.0999},"
-            + "{\\"time\\":" + (t+10000L) + ",\\"open\\":1.1002,\\"close\\":1.1004,\\"high\\":1.1005,\\"low\\":1.1001},"
-            + "{\\"time\\":" + (t+20000L) + ",\\"open\\":1.1004,\\"close\\":1.1006,\\"high\\":1.1007,\\"low\\":1.1003}]");
+        JSONArray history = new JSONArray();
+        for (int i = 0; i < 3; i++) {
+            JSONObject bar = new JSONObject();
+            double open = 1.1000 + i * 0.0002;
+            bar.put("time", t + i * 10000L);
+            bar.put("open", open);
+            bar.put("close", open + 0.0001);
+            bar.put("high", open + 0.00015);
+            bar.put("low", open - 0.00005);
+            history.put(bar);
+        }
         MarketScanner scanner = new MarketScanner();
         scanner.acceptHistory("EURUSD_otc", history);
         for (int i = 1; i <= 6; i++)
