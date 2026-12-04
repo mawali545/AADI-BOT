@@ -56,6 +56,17 @@ public class SignalEngineTest {
         };
     }
 
+
+    // Seed five real quote events in the preceding expiry window so a signal
+    // can only fire when the live micro-tape agrees with the completed OHLC setup.
+    private void seedLiveTape(SignalEngine e, boolean up, double entryPrice) {
+        for (int i = 0; i < 5; i++) {
+            double offset = (4 - i) * 0.00002;
+            double price = up ? entryPrice - offset : entryPrice + offset;
+            e.acceptTick("EURUSD_otc", price, T + 470000L + i * 2000L, 10);
+        }
+    }
+
     @Test public void waitsForEightCompletedRealCandles() {
         SignalEngine e = new SignalEngine();
         e.acceptTick("EURUSD_otc", 1.1000, T, 60);
@@ -157,6 +168,7 @@ public class SignalEngineTest {
     @Test public void continuationNeedsPullbackAndFreshConfirmation() throws Exception {
         SignalEngine e = new SignalEngine();
         e.acceptHistory("EURUSD_otc",10,history(bullishPullbackSetup()));
+        seedLiveTape(e, true, 1.1012);
         e.acceptTick("EURUSD_otc",1.1012,T+480000,60);
         e.acceptTick("EURUSD_otc",1.1018,T+481000,10);
         e.acceptTick("EURUSD_otc",1.1019,T+482000,10);
@@ -177,6 +189,7 @@ public class SignalEngineTest {
         SignalEngine e = new SignalEngine();
         e.setExpirySeconds(60);
         e.acceptHistory("EURUSD_otc",10,history(bullishPullbackSetup()));
+        seedLiveTape(e, true, 1.1012);
         e.acceptTick("EURUSD_otc",1.1012,T+480000,10);
         e.acceptTick("EURUSD_otc",1.1018,T+481000,10);
         e.acceptTick("EURUSD_otc",1.1019,T+482000,10);
@@ -197,6 +210,7 @@ public class SignalEngineTest {
         SignalEngine e = new SignalEngine();
         e.setExpirySeconds(15);
         e.acceptHistory("EURUSD_otc",10,history(bullishPullbackSetup()));
+        seedLiveTape(e, true, 1.1012);
         e.acceptTick("EURUSD_otc",1.1012,T+480000,10);
         e.acceptTick("EURUSD_otc",1.1018,T+481000,10);
         e.acceptTick("EURUSD_otc",1.1019,T+482000,10);
@@ -259,6 +273,7 @@ public class SignalEngineTest {
             {1.0995,1.0985,1.0998,1.0984}
         };
         e.acceptHistory("EURUSD_otc",10,history(bars));
+        seedLiveTape(e, false, 1.0988);
         e.acceptTick("EURUSD_otc",1.0988,T+480000,60);
         e.acceptTick("EURUSD_otc",1.0985,T+481000,10);
         e.acceptTick("EURUSD_otc",1.0983,T+482000,10);
@@ -278,6 +293,7 @@ public class SignalEngineTest {
             {1.1021,1.1019,1.1028,1.1018}
         };
         e.acceptHistory("EURUSD_otc",10,history(bars));
+        seedLiveTape(e, false, 1.1019);
         e.acceptTick("EURUSD_otc",1.1019,T+480000,60);
         e.acceptTick("EURUSD_otc",1.1028,T+480500,60);
         e.acceptTick("EURUSD_otc",1.1013,T+481000,60);
@@ -300,6 +316,7 @@ public class SignalEngineTest {
             {1.1000,1.1002,1.1003,1.0992}
         };
         e.acceptHistory("EURUSD_otc",10,history(bars));
+        seedLiveTape(e, true, 1.1002);
         e.acceptTick("EURUSD_otc",1.1002,T+480000,60);
         e.acceptTick("EURUSD_otc",1.0992,T+480500,60);
         e.acceptTick("EURUSD_otc",1.1008,T+481000,10);
