@@ -274,6 +274,14 @@ public final class MainActivity extends Activity {
 
         web.setWebChromeClient(new WebChromeClient());
         web.setWebViewClient(new WebViewClient() {
+            @Override public void onPageStarted(WebView view, String url, android.graphics.Bitmap favicon) {
+                super.onPageStarted(view, url, favicon);
+                if (pageReady && url != null && url.startsWith("https://market-qx.trade/")) {
+                    signalEngine.resetSessionTradeTotals();
+                    persistTradeHistoryIfChanged();
+                }
+                pageReady = false;
+            }
             @Override public void onPageFinished(WebView view, String url) {
                 super.onPageFinished(view, url);
                 pageReady = true;
