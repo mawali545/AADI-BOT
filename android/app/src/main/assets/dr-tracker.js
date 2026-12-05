@@ -196,7 +196,30 @@ async function parseFrame(raw){
   backend.fingerprint=fp;
  }catch(e){log('QX FRAME PARSE '+(e&&e.message||e));}
 }
-try{if(NativeWS)window.WebSocket=new Proxy(NativeWS,{construct:function(T,args){var ws=Reflect.construct(T,args,T);sockets++;var socketPingAt=0;function markServerPing(value){if(typeof value==='string'&&/^2(?:$|[^0-9])/.test(value.trim()))socketPingAt=performance.now();}try{var old=ws.send;ws.send=function(d){try{if(typeof d==='string'){var heartbeatText=d.trim();if(/^3(?:$|[^0-9])/.test(heartbeatText)&&socketPingAt>0){qxHeartbeatResponseMs=Math.max(0,performance.now()-socketPingAt);qxHeartbeatAt=Date.now();socketPingAt=0;log('QX ENGINE.IO PONG SEND (LOCAL) · '+qxHeartbeatResponseMs.toFixed(1)+' ms');postTelemetry({heartbeatSendMs:qxHeartbeatResponseMs,heartbeatAt:qxHeartbeatAt});}var q=d.startsWith('42')?d.slice(2):d,o=JSON.parse(q);if(Array.isArray(o)){var a=assetOf(o[1]);if(a&&/(asset|instrument|symbol|subscribe|stream|quote|change|price|tick|history)/i.test(o[0])){activeAsset=a;/* Keep the tracker signal clock fixed at the requested 10-second period. */}}}}catch(_){}return old.call(this,d);};}catch(_){}var socketFrameQueue=Promise.resolve();function enqueueSocketFrame(raw){socketFrameQueue=socketFrameQueue.then(async function(){var frame=raw;if(raw instanceof Blob){try{markServerPing(await raw.text());}catch(_){}frame=await raw.arrayBuffer();}else if(raw instanceof ArrayBuffer){try{markServerPing(new TextDecoder().decode(raw));}catch(_){}}else if(typeof raw==='string')markServerPing(raw);await parseFrame(frame);}).catch(function(e){log('QX FRAME QUEUE ERROR '+(e&&e.message||e));});}ws.addEventListener('open',()=>log('QX WEBSOCKET OPEN'));ws.addEventListener('message',e=>{if(typeof e.data==='string')markServerPing(e.data);enqueueSocketFrame(e.data);});ws.addEventListener('close',()=>log('QX WEBSOCKET CLOSED'));ws.addEventListener('error',()=>log('QX WEBSOCKET ERROR'));return ws;}});}catch(e){log('WEBSOCKET OBSERVER ERROR '+(e&&e.message||e));}
+function installWebSocketObserver(){
+ try{
+  var CurrentWS=window.WebSocket;
+  if(!CurrentWS||CurrentWS.__DR_CANDLE_TRACKER_PROXY__)return;
+  NativeWS=CurrentWS;
+  var ObservedWS=new Proxy(CurrentWS,{construct:function(T,args){
+   var ws=Reflect.construct(T,args,T);sockets++;var socketPingAt=0;
+   function markServerPing(value){if(typeof value==='string'&&/^2(?:$|[^0-9])/.test(value.trim()))socketPingAt=performance.now();}
+   try{var old=ws.send;ws.send=function(d){try{if(typeof d==='string'){var heartbeatText=d.trim();if(/^3(?:$|[^0-9])/.test(heartbeatText)&&socketPingAt>0){qxHeartbeatResponseMs=Math.max(0,performance.now()-socketPingAt);qxHeartbeatAt=Date.now();socketPingAt=0;log('QX ENGINE.IO PONG SEND (LOCAL) · '+qxHeartbeatResponseMs.toFixed(1)+' ms');postTelemetry({heartbeatSendMs:qxHeartbeatResponseMs,heartbeatAt:qxHeartbeatAt});}var q=d.startsWith('42')?d.slice(2):d,o=JSON.parse(q);if(Array.isArray(o)){var a=assetOf(o[1]);if(a&&/(asset|instrument|symbol|subscribe|stream|quote|change|price|tick|history)/i.test(o[0]))activeAsset=a;}}}catch(_){}return old.call(this,d);};}catch(_){}
+   var socketFrameQueue=Promise.resolve();
+   function enqueueSocketFrame(raw){socketFrameQueue=socketFrameQueue.then(async function(){var frame=raw;if(raw instanceof Blob){try{markServerPing(await raw.text());}catch(_){}frame=await raw.arrayBuffer();}else if(raw instanceof ArrayBuffer){try{markServerPing(new TextDecoder().decode(raw));}catch(_){}}else if(typeof raw==='string')markServerPing(raw);await parseFrame(frame);}).catch(function(e){log('QX FRAME QUEUE ERROR '+(e&&e.message||e));});}
+   ws.addEventListener('open',()=>log('QX WEBSOCKET OPEN · observed sockets '+sockets));
+   ws.addEventListener('message',e=>{if(typeof e.data==='string')markServerPing(e.data);enqueueSocketFrame(e.data);});
+   ws.addEventListener('close',()=>log('QX WEBSOCKET CLOSED'));
+   ws.addEventListener('error',()=>log('QX WEBSOCKET ERROR'));
+   return ws;
+  }});
+  try{Object.defineProperty(ObservedWS,'__DR_CANDLE_TRACKER_PROXY__',{value:true});}catch(_){}
+  window.WebSocket=ObservedWS;
+  log('QX WEBSOCKET OBSERVER INSTALLED');
+ }catch(e){log('WEBSOCKET OBSERVER ERROR '+(e&&e.message||e));}
+}
+installWebSocketObserver();
+setInterval(installWebSocketObserver,1200);
 var css=[
 '*{box-sizing:border-box}',
 '#strip{position:fixed;z-index:2147483647;top:0;left:4px;right:4px;height:88px;background:rgba(3,13,8,.94);border:1px solid rgba(91,255,151,.62);border-radius:9px;color:#e8fff0;padding:6px 10px;font:12px/1.2 Arial,sans-serif;pointer-events:none;box-shadow:0 2px 14px rgba(0,0,0,.35);backdrop-filter:blur(5px)}',
